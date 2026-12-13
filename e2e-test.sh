@@ -121,7 +121,7 @@ EOF
 }
 
 download_test_config() {
-    local config_dir="$HOME/.config/.binmate"
+    local config_dir="$HOME/.config/binmate"
     local config_file="$config_dir/config.json"
     local local_config="$SCRIPT_DIR/config.json"
     local remote_config="https://raw.githubusercontent.com/cturner8/binmate/main/config.json"
@@ -212,7 +212,7 @@ setup_environment() {
     
     # Set up isolated HOME
     export HOME="$TEST_DIR/home"
-    mkdir -p "$HOME/.config/.binmate" "$HOME/.local/bin"
+    mkdir -p "$HOME/.config/binmate" "$HOME/.local/bin"
     log_info "Set HOME to: $HOME"
     
     # Set install directory
