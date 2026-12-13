@@ -69,6 +69,8 @@ export default defineConfig({
           text: "Reference",
           items: [
             { text: "CLI Commands", link: "/reference/cli" },
+            { text: "Providers", link: "/reference/providers" },
+            { text: "Installation Formats", link: "/reference/formats" },
             { text: "Configuration", link: "/reference/configuration" },
             { text: "Database", link: "/reference/database" },
             { text: "Architecture", link: "/reference/architecture" },

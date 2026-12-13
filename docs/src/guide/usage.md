@@ -23,6 +23,20 @@ browse, search, filter, and manage your binaries.
 
 ## CLI commands
 
+### Install all configured binaries
+
+For a clean installation, sync the configuration and install the latest version of every
+configured binary:
+
+```bash
+binmate sync
+binmate update --all
+```
+
+`binmate sync` registers the binaries from the configuration file in the database.
+Despite its name, `binmate update --all` also installs binaries that do not yet have a
+version installed which can be convenient for setting up a new machine.
+
 ### Add a binary
 
 Add a binary from a GitHub release URL or from config:
@@ -46,7 +60,7 @@ binmate list
 List versions of a specific binary:
 
 ```bash
-binmate list gh
+binmate versions --binary gh
 ```
 
 ### Install a binary
@@ -68,7 +82,7 @@ binmate install --binary gh --version latest
 Switch to a different installed version:
 
 ```bash
-binmate switch gh v2.29.0
+binmate switch --binary gh --version v2.29.0
 ```
 
 ### Update to latest
@@ -76,7 +90,19 @@ binmate switch gh v2.29.0
 Update a binary to the latest version:
 
 ```bash
-binmate update gh
+binmate update --binary gh
+```
+
+Check for an update without installing it:
+
+```bash
+binmate check --binary gh
+```
+
+Check all registered binaries:
+
+```bash
+binmate check --all
 ```
 
 ### Remove a binary
@@ -84,13 +110,28 @@ binmate update gh
 Remove a binary from the database:
 
 ```bash
-binmate remove gh
+binmate remove --binary gh
 ```
 
 Remove a binary and its files:
 
 ```bash
-binmate remove gh --files
+binmate remove --binary gh --files
+```
+
+### Import an existing binary
+
+Register a binary that is already installed on the system:
+
+```bash
+binmate import /usr/local/bin/gh --name gh
+```
+
+Associate it with a GitHub release so future installs and updates are available:
+
+```bash
+binmate import /usr/local/bin/gh \
+  --url https://github.com/cli/cli/releases/download/v2.30.0/gh_2.30.0_linux_amd64.tar.gz
 ```
 
 ### View configuration

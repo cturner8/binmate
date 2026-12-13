@@ -10,6 +10,7 @@ cmd/                    # Command entry point
 internal/
   cli/                  # CLI command definitions
     add/                # Add binary command
+    check/              # Check-for-updates command
     config/             # Config command
     import/             # Import command
     install/            # Install command
@@ -18,6 +19,8 @@ internal/
     switch/             # Switch version command
     sync/               # Sync config command
     update/             # Update command
+    version/            # binmate build information command
+    versions/           # Installed versions command
   core/                 # Core business logic
     binary/             # Binary management service
     config/             # Configuration management
