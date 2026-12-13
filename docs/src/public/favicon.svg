@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="binmate" width="32" height="32"><metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description><dc:creator>RealFaviconGenerator</dc:creator><dc:source>https://realfavicongenerator.net</dc:source></rdf:Description></rdf:RDF></metadata><rect width="32" height="32" rx="7" fill="transparent"></rect><path d="M16 4.5 26.5 9.75 16 15 5.5 9.75Z" fill="#FDBA74"></path><path d="M5.5 9.75 16 15v12.5L5.5 22.25Z" fill="#F97316"></path><path d="M26.5 9.75 16 15v12.5l10.5-5.25Z" fill="#C2410C"></path><path d="M9.55 7.725 11.95 6.525 22.45 11.775 20.05 12.975Z" fill="#FFEDD5"></path><g transform="matrix(1 .5 0 1 5.5 9.75)" fill="none" stroke="#18181B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.75 5 5.25 6.75 2.75 8.5"></path>
+    <path d="M6.25 9h2.25"></path>
+  </g><style>@media (prefers-color-scheme: light) { :root { filter: none; } }
+@media (prefers-color-scheme: dark) { :root { filter: none; } }
+</style></svg>
