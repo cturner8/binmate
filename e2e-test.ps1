@@ -148,7 +148,7 @@ function Invoke-GitHubWebRequest {
 }
 
 function Download-TestConfig {
-    $configDir = Join-Path $env:APPDATA ".binmate"
+    $configDir = Join-Path $env:APPDATA "binmate"
     $configFile = Join-Path $configDir "config.json"
     $localConfig = Join-Path $script:ScriptDir "config.json"
     $remoteConfig = "https://raw.githubusercontent.com/cturner8/binmate/main/config.json"

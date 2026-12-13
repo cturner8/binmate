@@ -1,10 +1,9 @@
 # Configuration
 
-Configuration is stored in `~/.config/.binmate/config.json`. It defines the binaries
-binmate knows about, along with optional global defaults.
+The `binmate/config.json` defines the binaries binmate knows about, along with
+optional global defaults.
 
-A full breakdown of every field is available in the
-[configuration reference](/reference/configuration).
+The complete reference and default configuration directory can be found in [configuration reference](/reference/configuration).
 
 ## Basic configuration
 
@@ -32,10 +31,11 @@ If using VS Code, you'll need to allow use of the binmate JSON schema in
 // .vscode/settings.json
 {
   "json.schemaDownload.trustedDomains": {
-    "https://binmate.cturner8.dev": true
-  }
+    "https://binmate.cturner8.dev": true,
+  },
 }
 ```
+
 :::
 
 ## Global configuration
@@ -71,8 +71,8 @@ You can define global defaults that apply to all binaries unless overridden:
       "installPath": "/opt/bin"
     },
     {
-      "id": "mkcert", 
-      "name": "mkcert", 
+      "id": "mkcert",
+      "name": "mkcert",
       "provider": "github",
       "path": "filosottile/mkcert",
       "format": "raw"
@@ -98,7 +98,6 @@ In this example:
 - `bun` release assets are expected to be a zip archive.
 - `mkcert` release assets are expected to be raw uncompressed binaries.
 
-
 See the [authentication guide](/guide/authentication) for the full list of supported
 token sources, askpass script setup, and the `askpassMode` option.
 
@@ -110,6 +109,11 @@ configuration with the database:
 ```bash
 binmate sync
 ```
+
+On a clean installation, this can be followed by `binmate update --all` to install the
+latest version of every configured binary, including binaries with no existing
+installation. See the [usage guide](/guide/usage#install-all-configured-binaries) for
+the complete setup workflow.
 
 ## Next steps
 

@@ -10,6 +10,12 @@ export default defineConfig({
   lastUpdated: true,
 
   head: [
+    ["link", { rel: "icon", type: "image/png", href: "/favicon-96x96.png?v=20261213", sizes: "96x96" }],
+    ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=20261213" }],
+    ["link", { rel: "shortcut icon", href: "/favicon.ico?v=20261213" }],
+    ["link", { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png?v=20261213" }],
+    ["meta", { name: "apple-mobile-web-app-title", content: "binmate" }],
+    ["link", { rel: "manifest", href: "/site.webmanifest?v=20261213" }],
     ["meta", { name: "theme-color", content: "#F97316" }],
     ["meta", { name: "og:type", content: "website" }],
     ["meta", { name: "og:title", content: "binmate" }],
@@ -30,6 +36,7 @@ export default defineConfig({
   },
 
   themeConfig: {
+  logo: "/logo.svg",
     // https://vitepress.dev/reference/default-theme-config
     nav: [
       { text: "Home", link: "/" },
@@ -69,6 +76,8 @@ export default defineConfig({
           text: "Reference",
           items: [
             { text: "CLI Commands", link: "/reference/cli" },
+            { text: "Providers", link: "/reference/providers" },
+            { text: "Installation Formats", link: "/reference/formats" },
             { text: "Configuration", link: "/reference/configuration" },
             { text: "Database", link: "/reference/database" },
             { text: "Architecture", link: "/reference/architecture" },

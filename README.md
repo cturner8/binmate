@@ -108,6 +108,15 @@ binmate
 
 ### CLI Commands
 
+For a fresh setup, register the configured binaries and install their latest versions:
+
+```bash
+binmate sync
+binmate update --all
+```
+
+`binmate update --all` also installs registered binaries that have no existing installation, making it suitable for provisioning a new machine.
+
 #### Add a Binary
 
 Add a binary from a GitHub release URL or from config:
@@ -131,7 +140,7 @@ binmate list
 List versions of a specific binary:
 
 ```bash
-binmate list gh
+binmate versions --binary gh
 ```
 
 #### Install a Binary
@@ -153,7 +162,7 @@ binmate install --binary gh --version latest
 Switch to a different installed version:
 
 ```bash
-binmate switch gh v2.29.0
+binmate switch --binary gh --version v2.29.0
 ```
 
 #### Update to Latest
@@ -161,7 +170,7 @@ binmate switch gh v2.29.0
 Update a binary to the latest version:
 
 ```bash
-binmate update gh
+binmate update --binary gh
 ```
 
 #### Remove a Binary
@@ -169,13 +178,13 @@ binmate update gh
 Remove a binary from the database:
 
 ```bash
-binmate remove gh
+binmate remove --binary gh
 ```
 
 Remove a binary and its files:
 
 ```bash
-binmate remove gh --files
+binmate remove --binary gh --files
 ```
 
 #### View Configuration
@@ -217,7 +226,7 @@ binmate version --verbose
 
 ## Configuration
 
-Configuration is stored in `~/.config/.binmate/config.json`:
+Configuration is stored in `~/.config/binmate/config.json` on Linux:
 
 ```json
 {
@@ -240,9 +249,9 @@ Configuration is stored in `~/.config/.binmate/config.json`:
 ```jsonc
 // .vscode/settings.json
 {
- "json.schemaDownload.trustedDomains": {
+  "json.schemaDownload.trustedDomains": {
     "https://binmate.cturner8.dev": true,
-  }
+  },
 }
 ```
 
@@ -283,6 +292,7 @@ You can define global defaults that apply to all binaries unless overridden:
 ```
 
 In this example:
+
 - All binaries will use `/usr/local/bin` as the install path by default
 - All binaries will use GitHub authentication by default to avoid rate limits
 - The `fzf` binary overrides the global install path with `/opt/bin`
