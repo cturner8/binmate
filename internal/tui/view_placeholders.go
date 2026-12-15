@@ -58,13 +58,18 @@ func (m model) renderDownloads() string {
 
 // renderConfiguration renders the configuration view
 func (m model) renderConfiguration() string {
-	var b strings.Builder
+	layout := newMouseLayout(m.currentView)
+	m.renderConfigurationInto(layout)
+	return layout.String()
+}
+
+func (m model) renderConfigurationInto(b *mouseLayout) {
 
 	b.WriteString(titleStyle.Render("📦 Binmate - Binary Manager"))
 	b.WriteString("\n\n")
 
 	// Tabs
-	b.WriteString(m.renderTabs())
+	m.renderTabsInto(b)
 
 	// Show error if any
 	if m.errorMessage != "" {
@@ -83,7 +88,7 @@ func (m model) renderConfiguration() string {
 		b.WriteString(loadingStyle.Render("Syncing configuration..."))
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
-		return b.String()
+		return
 	}
 
 	// Configuration display
@@ -124,18 +129,22 @@ func (m model) renderConfiguration() string {
 	b.WriteString("\n")
 	b.WriteString(helpStyle.Render("s: sync config to database • esc: back • q: quit"))
 
-	return b.String()
 }
 
 // renderHelp renders the help view
 func (m model) renderHelp() string {
-	var b strings.Builder
+	layout := newMouseLayout(m.currentView)
+	m.renderHelpInto(layout)
+	return layout.String()
+}
+
+func (m model) renderHelpInto(b *mouseLayout) {
 
 	b.WriteString(titleStyle.Render("📦 Binmate - Binary Manager"))
 	b.WriteString("\n\n")
 
 	// Tabs
-	b.WriteString(m.renderTabs())
+	m.renderTabsInto(b)
 
 	b.WriteString(headerStyle.Render("Welcome to Binmate"))
 	b.WriteString("\n\n")
@@ -192,5 +201,4 @@ func (m model) renderHelp() string {
 
 	b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
 
-	return b.String()
 }
