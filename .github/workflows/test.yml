@@ -2,22 +2,21 @@ name: Tests
 
 on:
   pull_request:
-    branches: [ main, dev ]
-    paths: 
+    branches: [main, dev]
+    paths:
       - "cmd/**"
       - "internal/**"
       - main.go
       - go.mod
       - go.sum
 
-permissions:
-  contents: read
-
 jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
-    
+    permissions:
+      contents: read
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7.0.1
@@ -25,7 +24,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7.1.0
         with:
-          go-version-file: 'go.mod'
+          go-version-file: "go.mod"
           cache: true
 
       - name: Install dependencies

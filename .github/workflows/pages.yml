@@ -9,14 +9,13 @@ on:
       - "docs/.vitepress/**"
       - "docs/bun.lock"
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     defaults:
       run:
         working-directory: docs
