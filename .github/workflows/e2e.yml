@@ -4,29 +4,28 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to test (e.g., v1.0.0 or latest)'
+        description: "Version to test (e.g., v1.0.0 or latest)"
         required: true
-        default: 'latest'
+        default: "latest"
         type: string
       platforms:
         description: 'Platforms to test (comma-separated: linux,darwin,windows or "all")'
         required: true
-        default: 'all'
+        default: "all"
         type: string
       architectures:
         description: 'Architectures to test (comma-separated: amd64,arm64 or "all")'
         required: true
-        default: 'all'
+        default: "all"
         type: string
-
-permissions:
-  contents: read
 
 jobs:
   # Job to determine which platform/arch combinations to test
   setup:
     name: Setup Test Matrix
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
@@ -36,20 +35,20 @@ jobs:
           # Parse inputs
           PLATFORMS="${{ inputs.platforms }}"
           ARCHS="${{ inputs.architectures }}"
-          
+
           # Default to all if "all" specified
           if [ "$PLATFORMS" = "all" ]; then
             PLATFORMS="linux,darwin,windows"
           fi
-          
+
           if [ "$ARCHS" = "all" ]; then
             ARCHS="amd64,arm64"
           fi
-          
+
           # Build matrix combinations
           MATRIX_JSON='{"include":['
           FIRST=true
-          
+
           for OS in $(echo $PLATFORMS | tr ',' ' '); do
             for ARCH in $(echo $ARCHS | tr ',' ' '); do
               # Map OS to runner
@@ -99,9 +98,9 @@ jobs:
               MATRIX_JSON="$MATRIX_JSON{\"os\":\"$OS\",\"arch\":\"$ARCH\",\"runner\":\"$RUNNER\",\"script\":\"$SCRIPT\"}"
             done
           done
-          
+
           MATRIX_JSON="$MATRIX_JSON]}"
-          
+
           echo "Matrix: $MATRIX_JSON"
           echo "matrix=$MATRIX_JSON" >> $GITHUB_OUTPUT
 
@@ -113,11 +112,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.setup.outputs.matrix) }}
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7.0.1
-      
+
       - name: Run E2E tests (Unix)
         if: matrix.os != 'windows'
         run: |
@@ -126,7 +125,7 @@ jobs:
         env:
           BINMATE_VERSION: ${{ inputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      
+
       - name: Run E2E tests (Windows)
         if: matrix.os == 'windows'
         shell: pwsh
@@ -135,7 +134,7 @@ jobs:
         env:
           BINMATE_VERSION: ${{ inputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      
+
       - name: Upload test logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
