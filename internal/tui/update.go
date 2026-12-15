@@ -256,6 +256,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case mouseActionMsg:
+		return m.updateMouse(msg)
+
 	case tea.KeyMsg:
 		switch m.currentView {
 		case viewBinariesList:

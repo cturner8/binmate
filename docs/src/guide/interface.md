@@ -15,6 +15,12 @@ quickly. The main views are organised into tabs:
 - ⚙️ **Config** - view the current configuration
 - ❓ **Help** - keyboard shortcuts and tips
 
+In terminals that support mouse reporting, you can click a tab to switch views,
+click a row in the binary or version tables to select it, and click a text field
+to focus it. A row click only changes the selection, so use the existing keyboard
+shortcuts to open, switch, install, or remove an item. Field focus changes do not
+move the text cursor; all keyboard controls remain available.
+
 ## Demo
 
 A short demo recording is available on YouTube:

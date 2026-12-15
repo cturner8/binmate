@@ -9,21 +9,26 @@ import (
 
 // renderBinariesList renders the binaries list view
 func (m model) renderBinariesList() string {
-	var b strings.Builder
+	layout := newMouseLayout(m.currentView)
+	m.renderBinariesListInto(layout)
+	return layout.String()
+}
+
+func (m model) renderBinariesListInto(b *mouseLayout) {
 
 	// Title
 	b.WriteString(titleStyle.Render("📦 Binmate - Binary Manager"))
 	b.WriteString("\n\n")
 
 	// Tabs
-	b.WriteString(m.renderTabs())
+	m.renderTabsInto(b)
 
 	// Show loading state
 	if m.loading {
 		b.WriteString(loadingStyle.Render("Loading binaries..."))
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
-		return b.String()
+		return
 	}
 
 	// Show empty state
@@ -33,7 +38,7 @@ func (m model) renderBinariesList() string {
 		b.WriteString(helpStyle.Render("Press 'a' to add a binary"))
 		b.WriteString("\n")
 		b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
-		return b.String()
+		return
 	}
 
 	// Show error if any
@@ -62,14 +67,14 @@ func (m model) renderBinariesList() string {
 		b.WriteString("Press 'Y' (Shift+Y) to also delete files from disk\n")
 		b.WriteString("Press 'n' or Esc to cancel\n")
 		b.WriteString("\n")
-		return b.String()
+		return
 	}
 
 	// Show search mode UI
 	if m.searchMode {
 		b.WriteString(headerStyle.Render("🔍 Search Binaries"))
 		b.WriteString("\n\n")
-		b.WriteString(m.searchTextInput.View())
+		b.WriteClickable(mouseTargetInput, 0, m.searchTextInput.View())
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render("Type to search (regex supported) • Enter: apply filter • Esc: cancel"))
 		b.WriteString("\n\n")
@@ -98,7 +103,7 @@ func (m model) renderBinariesList() string {
 		b.WriteString("  c: Clear all filters\n")
 		b.WriteString("  Esc: Close filter panel\n")
 		b.WriteString("\n")
-		return b.String()
+		return
 	}
 
 	// Determine which binaries list to display
@@ -192,12 +197,11 @@ func (m model) renderBinariesList() string {
 			style.Width(countWidth).Render(count),
 		}
 
-		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, row...))
+		b.WriteClickable(mouseTargetRow, i, lipgloss.JoinHorizontal(lipgloss.Top, row...))
 		b.WriteString("\n")
 	}
 
 	b.WriteString("\n")
 	b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
 
-	return b.String()
 }

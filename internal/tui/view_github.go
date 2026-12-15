@@ -87,7 +87,12 @@ func (m model) renderReleaseNotes() string {
 
 // renderAvailableVersions renders the available versions view
 func (m model) renderAvailableVersions() string {
-	var b strings.Builder
+	layout := newMouseLayout(m.currentView)
+	m.renderAvailableVersionsInto(layout)
+	return layout.String()
+}
+
+func (m model) renderAvailableVersionsInto(b *mouseLayout) {
 
 	// Title
 	b.WriteString(titleStyle.Render("📦 Available Versions"))
@@ -103,7 +108,7 @@ func (m model) renderAvailableVersions() string {
 		b.WriteString(loadingStyle.Render("Loading available versions..."))
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
-		return b.String()
+		return
 	}
 
 	// Show error if any
@@ -111,7 +116,7 @@ func (m model) renderAvailableVersions() string {
 		b.WriteString(errorStyle.Render("Error: " + m.githubError))
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
-		return b.String()
+		return
 	}
 
 	// Show versions if available
@@ -160,7 +165,7 @@ func (m model) renderAvailableVersions() string {
 				rowStyle.Width(typeWidth).Render(releaseType),
 			}
 
-			b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, row...))
+			b.WriteClickable(mouseTargetRow, i, lipgloss.JoinHorizontal(lipgloss.Top, row...))
 			b.WriteString("\n")
 		}
 	} else {
@@ -171,7 +176,6 @@ func (m model) renderAvailableVersions() string {
 	b.WriteString("\n")
 	b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
 
-	return b.String()
 }
 
 // renderRepositoryInfo renders the repository information view
