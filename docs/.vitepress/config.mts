@@ -55,7 +55,11 @@ export default defineConfig({
 
   themeConfig: {
     siteTitle: false,
-    logo: "/logo-wordmark.svg",
+    logo: {
+      light: "/logo-wordmark-light.svg",
+      dark: "/logo-wordmark-dark.svg",
+      alt: "binmate logo",
+    },
     // https://vitepress.dev/reference/default-theme-config
     nav: [
       { text: "Home", link: "/" },
