@@ -9,7 +9,7 @@
 
 **binmate** is a CLI/TUI application for managing binary installations from GitHub releases. It provides an easy way to install, manage, and switch between different versions of command-line tools.
 
-![cover image](./images/cover-new.png)
+![cover image](./docs/src/public/images/cover-new.png)
 
 ### Key Features
 
