@@ -4,7 +4,7 @@
 releases. It provides an easy way to install, manage, and switch between different
 versions of command-line tools.
 
-![binmate cover](/images/cover.png)
+![binmate cover](/images/cover-new.png)
 
 ## Why binmate?
 
