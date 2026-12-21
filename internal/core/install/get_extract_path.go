@@ -22,8 +22,8 @@ func getLocalDataDir() (string, error) {
 		return os.UserCacheDir()
 	}
 
-	xdgDataHome, xdgDataHomeSet := os.LookupEnv("XDG_DATA_HOME")
-	if xdgDataHomeSet {
+	xdgDataHome := os.Getenv("XDG_DATA_HOME")
+	if xdgDataHome != "" {
 		return xdgDataHome, nil
 	}
 
