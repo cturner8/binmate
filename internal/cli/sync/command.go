@@ -23,18 +23,17 @@ func NewCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: false,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if DBService == nil {
+				return fmt.Errorf("database service not initialised")
+			}
+			if Config == nil {
+				return fmt.Errorf("configuration not initialised")
+			}
 			start := time.Now()
 
 			id, err := DBService.Logs.LogStart("sync", "", "", "start sync process")
 			if err != nil {
 				return fmt.Errorf("sync start error: %w", err)
-			}
-
-			// Access package variables set by cmd
-			if DBService == nil {
-				msg := "database service not initialised"
-				DBService.Logs.LogFailure(id, msg, int64(time.Since(start)))
-				return fmt.Errorf("%s", msg)
 			}
 
 			if err := config.SyncToDatabase(*Config, DBService); err != nil {

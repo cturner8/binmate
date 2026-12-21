@@ -24,7 +24,12 @@ func NewCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: false,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			// Sync config to database before launching TUI
+			if Config == nil {
+				return fmt.Errorf("configuration not initialised")
+			}
+			if DBService == nil {
+				return fmt.Errorf("database service not initialised")
+			}
 			if err := config.SyncToDatabase(*Config, DBService); err != nil {
 				return fmt.Errorf("sync error: %w", err)
 			}
