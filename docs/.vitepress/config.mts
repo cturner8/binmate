@@ -91,7 +91,10 @@ export default defineConfig({
         },
         {
           text: "Contributing",
-          items: [{ text: "Releasing", link: "/contributing/releasing" }],
+          items: [
+            { text: "Testing", link: "/contributing/testing" },
+            { text: "Releasing", link: "/contributing/releasing" },
+          ],
         },
       ],
       "/reference/": [
@@ -110,7 +113,10 @@ export default defineConfig({
       "/contributing/": [
         {
           text: "Contributing",
-          items: [{ text: "Releasing", link: "/contributing/releasing" }],
+          items: [
+            { text: "Testing", link: "/contributing/testing" },
+            { text: "Releasing", link: "/contributing/releasing" },
+          ],
         },
       ],
     },
