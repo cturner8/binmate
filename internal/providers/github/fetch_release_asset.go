@@ -28,7 +28,7 @@ type Release struct {
 
 func FetchReleaseAsset(client *http.Client, binary *database.Binary, version string) (Release, ReleaseAsset, error) {
 	if binary.ProviderPath == "" {
-		log.Panicln("path is required for binary config")
+		return Release{}, ReleaseAsset{}, fmt.Errorf("path is required for binary config")
 	}
 
 	// default to latest release
