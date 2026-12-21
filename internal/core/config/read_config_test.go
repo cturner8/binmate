@@ -188,3 +188,30 @@ func TestReadConfig_LogLevel(t *testing.T) {
 		t.Errorf("logLevel = %q, want %q", cfg.LogLevel, "debug")
 	}
 }
+
+func TestReadConfigPathAndLogLevelPrecedence(t *testing.T) {
+	envPath := writeConfigFile(t, map[string]any{"logLevel": "warn"})
+	flagPath := writeConfigFile(t, map[string]any{"logLevel": "error"})
+	t.Setenv("BINMATE_CONFIG_PATH", envPath)
+
+	fromEnvironment := ReadConfig(ConfigFlags{})
+	if fromEnvironment.LogLevel != "warn" {
+		t.Errorf("environment config logLevel = %q, want warn", fromEnvironment.LogLevel)
+	}
+
+	fromFlag := ReadConfig(ConfigFlags{
+		ConfigPath: flagPath,
+		LogLevel:   "debug",
+	})
+	if fromFlag.LogLevel != "debug" {
+		t.Errorf("explicit flag logLevel = %q, want debug", fromFlag.LogLevel)
+	}
+
+	defaultPathOverride := ReadConfig(ConfigFlags{
+		ConfigPath: filepath.Join(t.TempDir(), "missing.json"),
+		LogLevel:   "debug",
+	})
+	if defaultPathOverride.LogLevel != "debug" {
+		t.Errorf("flag default logLevel = %q, want debug", defaultPathOverride.LogLevel)
+	}
+}
