@@ -173,7 +173,9 @@ the main/dev branches:
 
 - Runs all tests with race detection.
 - Generates code coverage reports.
-- Uploads coverage to Codecov (if configured).
+
+The repository also provides [`scripts/check-coverage.sh`](https://github.com/cturner8/binmate/blob/dev/scripts/check-coverage.sh)
+for checking the overall coverage floor and reporting key package results locally.
 
 ### Release workflow
 
