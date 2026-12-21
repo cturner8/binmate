@@ -115,3 +115,65 @@ func TestUpdateCommand_Help(t *testing.T) {
 		t.Error("Help output missing binary flag")
 	}
 }
+
+func TestUpdateCommandAllEmpty(t *testing.T) {
+	dbService, cfg, cleanup := setupTestEnv(t)
+	defer cleanup()
+
+	Config = cfg
+	DBService = dbService
+
+	buffer := new(bytes.Buffer)
+	command := NewCommand()
+	command.SetArgs([]string{"--all"})
+	command.SetOut(buffer)
+	command.SetErr(buffer)
+	if err := command.Execute(); err != nil {
+		t.Fatalf("execute update all: %v", err)
+	}
+	if !strings.Contains(buffer.String(), "No binaries to update") {
+		t.Errorf("output = %q, want empty message", buffer.String())
+	}
+}
+
+func TestUpdateCommandAllReportsUnsupportedProvider(t *testing.T) {
+	dbService, cfg, cleanup := setupTestEnv(t)
+	defer cleanup()
+
+	Config = cfg
+	DBService = dbService
+	binary := &database.Binary{
+		UserID:   "local",
+		Name:     "Local",
+		Provider: "local",
+		Format:   "binary",
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatalf("create binary: %v", err)
+	}
+
+	buffer := new(bytes.Buffer)
+	command := NewCommand()
+	command.SetArgs([]string{"--all"})
+	command.SetOut(buffer)
+	command.SetErr(buffer)
+	if err := command.Execute(); err != nil {
+		t.Fatalf("execute update all: %v", err)
+	}
+	for _, value := range []string{
+		"Failed to update Local",
+		"Updated 0/1 binaries",
+	} {
+		if !strings.Contains(buffer.String(), value) {
+			t.Errorf("output is missing %q: %s", value, buffer.String())
+		}
+	}
+}
+
+func TestUpdateCommandSelectionIsMutuallyExclusive(t *testing.T) {
+	command := NewCommand()
+	command.SetArgs([]string{"--binary", "tool", "--all"})
+	if err := command.Execute(); err == nil {
+		t.Fatal("binary and all flags should be mutually exclusive")
+	}
+}
