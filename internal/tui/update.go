@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -153,7 +154,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.errorMessage = ""
 			if msg.hasUpdate {
-				m.successMessage = fmt.Sprintf("⬆ Update available for %s: %s → %s", msg.binaryID, msg.currentVersion, msg.latestVersion)
+				if msg.neverInstalled {
+					m.successMessage = fmt.Sprintf("ℹ %s: No version installed (latest: %s)", msg.binaryID, msg.latestVersion)
+				} else if msg.currentVersion == "none" {
+					m.successMessage = fmt.Sprintf("ℹ %s: No active version (latest: %s)", msg.binaryID, msg.latestVersion)
+				} else {
+					m.successMessage = fmt.Sprintf("⬆ Update available for %s: %s → %s", msg.binaryID, msg.currentVersion, msg.latestVersion)
+				}
 			} else if msg.latestInstalled {
 				m.successMessage = fmt.Sprintf("✓ %s: latest version (%s) installed but not active (current: %s)", msg.binaryID, msg.latestVersion, msg.currentVersion)
 			} else {
@@ -1346,8 +1353,20 @@ func checkForUpdates(dbService *repository.Service, binaryID string) tea.Cmd {
 		// Get current active version
 		currentVersion := "none"
 		activeVersion, err := dbService.Versions.Get(binaryConfig.ID)
-		if err == nil && activeVersion != nil {
+		if err != nil && !errors.Is(err, database.ErrNotFound) {
+			return updateCheckMsg{
+				binaryID: binaryID,
+				err:      fmt.Errorf("failed to get active version: %w", err),
+			}
+		}
+		if err == nil {
 			installation, err := dbService.Installations.GetByID(activeVersion.InstallationID)
+			if err != nil && !errors.Is(err, database.ErrNotFound) {
+				return updateCheckMsg{
+					binaryID: binaryID,
+					err:      fmt.Errorf("failed to get active installation: %w", err),
+				}
+			}
 			if err == nil {
 				currentVersion = installation.Version
 			}
@@ -1355,10 +1374,23 @@ func checkForUpdates(dbService *repository.Service, binaryID string) tea.Cmd {
 
 		// Check if latest version is already installed (even if not active)
 		_, err = dbService.Installations.Get(binaryConfig.ID, latestVersion)
+		if err != nil && !errors.Is(err, database.ErrNotFound) {
+			return updateCheckMsg{
+				binaryID: binaryID,
+				err:      fmt.Errorf("failed to get latest installation: %w", err),
+			}
+		}
 		isLatestInstalled := err == nil
+		installations, err := dbService.Installations.ListByBinary(binaryConfig.ID)
+		if err != nil {
+			return updateCheckMsg{
+				binaryID: binaryID,
+				err:      fmt.Errorf("failed to list installed versions: %w", err),
+			}
+		}
+		neverInstalled := len(installations) == 0
 
-		// Determine if update is needed: latest not installed, or current is not latest
-		hasUpdate := !isLatestInstalled && currentVersion != latestVersion && currentVersion != "none"
+		hasUpdate := !isLatestInstalled
 
 		return updateCheckMsg{
 			binaryID:        binaryID,
@@ -1366,6 +1398,7 @@ func checkForUpdates(dbService *repository.Service, binaryID string) tea.Cmd {
 			latestVersion:   latestVersion,
 			hasUpdate:       hasUpdate,
 			latestInstalled: isLatestInstalled && currentVersion != latestVersion,
+			neverInstalled:  neverInstalled,
 			err:             nil,
 		}
 	}
@@ -1607,7 +1640,7 @@ func (m model) clientForBinary(binary *database.Binary) (*http.Client, error) {
 		return &http.Client{}, nil
 	}
 
-	if m.githubTokenResolved {
+	if m.githubTokenResolved && m.resolvedGithubToken != "" {
 		return github.CreateHTTPClient(m.resolvedGithubToken)
 	}
 
