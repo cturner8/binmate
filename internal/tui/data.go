@@ -153,25 +153,35 @@ func sortBinaries(binaries []BinaryWithMetadata, sortMode string, ascending bool
 	sorted := make([]BinaryWithMetadata, len(binaries))
 	copy(sorted, binaries)
 
-	sort.Slice(sorted, func(i, j int) bool {
+	sort.SliceStable(sorted, func(i, j int) bool {
 		var less bool
+		var greater bool
 		switch sortMode {
 		case "name":
-			less = strings.ToLower(sorted[i].Binary.Name) < strings.ToLower(sorted[j].Binary.Name)
+			left := strings.ToLower(sorted[i].Binary.Name)
+			right := strings.ToLower(sorted[j].Binary.Name)
+			less = left < right
+			greater = left > right
 		case "provider":
 			less = sorted[i].Binary.Provider < sorted[j].Binary.Provider
+			greater = sorted[i].Binary.Provider > sorted[j].Binary.Provider
 		case "count":
 			less = sorted[i].InstallCount < sorted[j].InstallCount
+			greater = sorted[i].InstallCount > sorted[j].InstallCount
 		case "updated":
 			less = sorted[i].Binary.UpdatedAt < sorted[j].Binary.UpdatedAt
+			greater = sorted[i].Binary.UpdatedAt > sorted[j].Binary.UpdatedAt
 		default:
-			less = strings.ToLower(sorted[i].Binary.Name) < strings.ToLower(sorted[j].Binary.Name)
+			left := strings.ToLower(sorted[i].Binary.Name)
+			right := strings.ToLower(sorted[j].Binary.Name)
+			less = left < right
+			greater = left > right
 		}
 
-		if !ascending {
-			less = !less
+		if ascending {
+			return less
 		}
-		return less
+		return greater
 	})
 
 	return sorted
