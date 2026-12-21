@@ -5,13 +5,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 
 	"cturner8/binmate/internal/database"
@@ -19,21 +17,8 @@ import (
 	"cturner8/binmate/internal/testutil"
 )
 
-func setupTestDB(t *testing.T) (*repository.Service, func()) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-
-	dbService := repository.NewService(db)
-	cleanup := func() {
-		db.Close()
-	}
-
-	return dbService, cleanup
+func setupTestDB(t *testing.T) *repository.Service {
+	return testutil.NewRepositoryService(t)
 }
 
 func createTestBinary(t *testing.T, dbService *repository.Service, userID string) *database.Binary {
@@ -51,8 +36,7 @@ func createTestBinary(t *testing.T, dbService *repository.Service, userID string
 }
 
 func TestInstallBinary_BinaryNotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	_, err := InstallBinary("nonexistent", "v1.0.0", dbService)
 	if err == nil {
@@ -61,8 +45,7 @@ func TestInstallBinary_BinaryNotFound(t *testing.T) {
 }
 
 func TestInstallBinary_UnsupportedProvider(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Create a binary with unsupported provider
 	unsupportedBinary := &database.Binary{
@@ -86,11 +69,10 @@ func TestInstallBinary_UnsupportedProvider(t *testing.T) {
 }
 
 func TestInstallBinary_FetchFails(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	createTestBinary(t, dbService, "test")
-	useInstallTransport(t, installHTTPResponse{err: errors.New("network unavailable")})
+	useInstallTransport(t, testutil.HTTPResponse{Err: errors.New("network unavailable")})
 
 	_, err := InstallBinary("test", "v1.0.0", dbService)
 	if err == nil || !strings.Contains(err.Error(), "network unavailable") {
@@ -99,8 +81,7 @@ func TestInstallBinary_FetchFails(t *testing.T) {
 }
 
 func TestUpdateToLatest(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	environment := newInstallEnvironment(t)
 	installPath := filepath.Join(environment, "bin")
@@ -119,11 +100,11 @@ func TestUpdateToLatest(t *testing.T) {
 	}
 	archive, _, release := installArchiveFixture(t, "v9.0.0", "tool")
 	useInstallTransport(t,
-		installHTTPResponse{
-			header: http.Header{"Content-Type": []string{"application/json"}},
-			body:   release,
+		testutil.HTTPResponse{
+			Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body:   release,
 		},
-		installHTTPResponse{body: archive},
+		testutil.HTTPResponse{Body: archive},
 	)
 
 	result, err := UpdateToLatest("test", dbService)
@@ -141,8 +122,7 @@ func TestUpdateToLatest(t *testing.T) {
 }
 
 func TestUpdateToLatest_BinaryNotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	_, err := UpdateToLatest("nonexistent", dbService)
 	if err == nil {
@@ -151,8 +131,7 @@ func TestUpdateToLatest_BinaryNotFound(t *testing.T) {
 }
 
 func TestInstallBinaryInstallsDownloadedArchive(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	environment := newInstallEnvironment(t)
 	installPath := filepath.Join(environment, "bin")
@@ -172,11 +151,11 @@ func TestInstallBinaryInstallsDownloadedArchive(t *testing.T) {
 
 	archive, _, release := installArchiveFixture(t, "v2.0.0", "tool")
 	transport := useInstallTransport(t,
-		installHTTPResponse{
-			header: http.Header{"Content-Type": []string{"application/json"}},
-			body:   release,
+		testutil.HTTPResponse{
+			Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body:   release,
 		},
-		installHTTPResponse{body: archive},
+		testutil.HTTPResponse{Body: archive},
 	)
 
 	result, err := InstallBinary(binary.UserID, "latest", dbService)
@@ -248,17 +227,16 @@ func TestInstallBinaryInstallsDownloadedArchive(t *testing.T) {
 	if len(requests) != 2 {
 		t.Fatalf("requests = %d, want 2", len(requests))
 	}
-	if requests[0] != "https://api.github.com/repos/owner/repo/releases/latest" {
-		t.Errorf("release request = %q", requests[0])
+	if requests[0].URL != "https://api.github.com/repos/owner/repo/releases/latest" {
+		t.Errorf("release request = %q", requests[0].URL)
 	}
-	if requests[1] != "https://api.github.com/repos/owner/repo/releases/assets/42" {
-		t.Errorf("asset request = %q", requests[1])
+	if requests[1].URL != "https://api.github.com/repos/owner/repo/releases/assets/42" {
+		t.Errorf("asset request = %q", requests[1].URL)
 	}
 }
 
 func TestInstallBinaryRejectsChecksumMismatch(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	newInstallEnvironment(t)
 	binary := createTestBinary(t, dbService, "test")
@@ -269,11 +247,11 @@ func TestInstallBinaryRejectsChecksumMismatch(t *testing.T) {
 		`"digest":"sha256:`+strings.Repeat("0", sha256.Size*2)+`"`,
 	))
 	useInstallTransport(t,
-		installHTTPResponse{
-			header: http.Header{"Content-Type": []string{"application/json"}},
-			body:   release,
+		testutil.HTTPResponse{
+			Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body:   release,
 		},
-		installHTTPResponse{body: archive},
+		testutil.HTTPResponse{Body: archive},
 	)
 
 	_, err := InstallBinary(binary.UserID, "v1.2.3", dbService)
@@ -290,8 +268,7 @@ func TestInstallBinaryRejectsChecksumMismatch(t *testing.T) {
 }
 
 func TestInstallBinaryReportsExtractionFailure(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	newInstallEnvironment(t)
 	binary := createTestBinary(t, dbService, "test")
@@ -299,11 +276,11 @@ func TestInstallBinaryReportsExtractionFailure(t *testing.T) {
 	assetName := installAssetName(binary.Name, binary.Format)
 	release := installReleaseJSON("v1.2.3", assetName, "sha256:"+sha256Hex(invalidArchive))
 	useInstallTransport(t,
-		installHTTPResponse{
-			header: http.Header{"Content-Type": []string{"application/json"}},
-			body:   release,
+		testutil.HTTPResponse{
+			Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body:   release,
 		},
-		installHTTPResponse{body: invalidArchive},
+		testutil.HTTPResponse{Body: invalidArchive},
 	)
 
 	_, err := InstallBinary(binary.UserID, "v1.2.3", dbService)
@@ -313,8 +290,7 @@ func TestInstallBinaryReportsExtractionFailure(t *testing.T) {
 }
 
 func TestInstallBinaryReactivatesExistingVersion(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	environment := newInstallEnvironment(t)
 	installPath := filepath.Join(environment, "bin")
@@ -350,11 +326,11 @@ func TestInstallBinaryReactivatesExistingVersion(t *testing.T) {
 
 	archive, _, release := installArchiveFixture(t, "v1.2.3", binary.Name)
 	useInstallTransport(t,
-		installHTTPResponse{
-			header: http.Header{"Content-Type": []string{"application/json"}},
-			body:   release,
+		testutil.HTTPResponse{
+			Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body:   release,
 		},
-		installHTTPResponse{body: archive},
+		testutil.HTTPResponse{Body: archive},
 	)
 
 	result, err := InstallBinary(binary.UserID, "v1.2.3", dbService)
@@ -387,67 +363,11 @@ func TestInstallBinaryReactivatesExistingVersion(t *testing.T) {
 	}
 }
 
-type installHTTPResponse struct {
-	status int
-	header http.Header
-	body   []byte
-	err    error
-}
-
-type installTransport struct {
-	mu        sync.Mutex
-	responses []installHTTPResponse
-	requests  []string
-}
-
-func (t *installTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	t.requests = append(t.requests, request.URL.String())
-	if len(t.responses) == 0 {
-		return nil, fmt.Errorf("unexpected request %s", request.URL)
-	}
-	response := t.responses[0]
-	t.responses = t.responses[1:]
-	if response.err != nil {
-		return nil, response.err
-	}
-	status := response.status
-	if status == 0 {
-		status = http.StatusOK
-	}
-	header := response.header.Clone()
-	if header == nil {
-		header = make(http.Header)
-	}
-	return &http.Response{
-		StatusCode: status,
-		Status:     fmt.Sprintf("%d %s", status, http.StatusText(status)),
-		Header:     header,
-		Body:       io.NopCloser(strings.NewReader(string(response.body))),
-		Request:    request,
-	}, nil
-}
-
-func (t *installTransport) Requests() []string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	return append([]string(nil), t.requests...)
-}
-
-func useInstallTransport(t *testing.T, responses ...installHTTPResponse) *installTransport {
+func useInstallTransport(t *testing.T, responses ...testutil.HTTPResponse) *testutil.RecordingTransport {
 	t.Helper()
 
-	transport := &installTransport{
-		responses: append([]installHTTPResponse(nil), responses...),
-	}
-	previous := http.DefaultTransport
-	http.DefaultTransport = transport
-	t.Cleanup(func() {
-		http.DefaultTransport = previous
-	})
+	transport := testutil.NewRecordingTransport(responses...)
+	testutil.UseDefaultTransport(t, transport)
 	return transport
 }
 

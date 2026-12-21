@@ -3,28 +3,15 @@ package install
 import (
 	"bytes"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"cturner8/binmate/internal/core/config"
 	"cturner8/binmate/internal/database"
-	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
 func TestInstallCommand_BinaryInDatabase(t *testing.T) {
-	// Create temp directory for test database
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	// Initialize test database
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize test database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
-	defer dbService.Close()
+	dbService := testutil.NewRepositoryService(t)
 
 	// Create a binary directly in the database (simulating 'add' command from URL)
 	testBinary := &database.Binary{
@@ -35,7 +22,7 @@ func TestInstallCommand_BinaryInDatabase(t *testing.T) {
 		Format:       ".tar.gz",
 	}
 
-	err = dbService.Binaries.Create(testBinary)
+	err := dbService.Binaries.Create(testBinary)
 	if err != nil {
 		t.Fatalf("Failed to create test binary: %v", err)
 	}
@@ -78,19 +65,7 @@ func TestInstallCommand_BinaryInDatabase(t *testing.T) {
 }
 
 func TestInstallCommand_BinaryInConfig(t *testing.T) {
-	// Create temp directory for test database
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	// Initialize test database
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize test database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
-	defer dbService.Close()
+	dbService := testutil.NewRepositoryService(t)
 
 	// Setup command environment with binary in config but NOT in database
 	DBService = dbService
@@ -121,7 +96,7 @@ func TestInstallCommand_BinaryInConfig(t *testing.T) {
 	}
 
 	// Execute PreRunE
-	err = cmd.PreRunE(cmd, []string{})
+	err := cmd.PreRunE(cmd, []string{})
 	if err != nil {
 		t.Errorf("PreRunE failed for binary in config: %v\nOutput: %s", err, buf.String())
 	}
@@ -142,17 +117,7 @@ func TestInstallCommand_ManualBinaryNotSyncedFromConfig(t *testing.T) {
 	// by config sync in the PreRunE hook, even if they exist in config.
 	// See bug bm-64q for context.
 
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize test database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
-	defer dbService.Close()
+	dbService := testutil.NewRepositoryService(t)
 
 	// Create a manually added binary in the database
 	manualBinary := &database.Binary{
@@ -165,7 +130,7 @@ func TestInstallCommand_ManualBinaryNotSyncedFromConfig(t *testing.T) {
 		ConfigVersion: 0,
 	}
 
-	err = dbService.Binaries.Create(manualBinary)
+	err := dbService.Binaries.Create(manualBinary)
 	if err != nil {
 		t.Fatalf("Failed to create manual binary: %v", err)
 	}
@@ -221,17 +186,7 @@ func TestInstallCommand_ManualBinaryNotSyncedFromConfig(t *testing.T) {
 func TestInstallCommand_ConfigBinaryReSyncedFromConfig(t *testing.T) {
 	// Test that config-managed binaries ARE re-synced from config during PreRun
 	// This ensures config changes are picked up even if binary exists in DB
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize test database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
-	defer dbService.Close()
+	dbService := testutil.NewRepositoryService(t)
 
 	// Create a config-managed binary in the database with old name
 	configBinary := &database.Binary{
@@ -244,7 +199,7 @@ func TestInstallCommand_ConfigBinaryReSyncedFromConfig(t *testing.T) {
 		ConfigVersion: 1,
 	}
 
-	err = dbService.Binaries.Create(configBinary)
+	err := dbService.Binaries.Create(configBinary)
 	if err != nil {
 		t.Fatalf("Failed to create config binary: %v", err)
 	}
@@ -302,19 +257,7 @@ func TestInstallCommand_ConfigBinaryReSyncedFromConfig(t *testing.T) {
 }
 
 func TestInstallCommand_BinaryNotFound(t *testing.T) {
-	// Create temp directory for test database
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	// Initialize test database
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize test database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
-	defer dbService.Close()
+	dbService := testutil.NewRepositoryService(t)
 
 	// Setup command environment with empty config and database
 	DBService = dbService
@@ -337,7 +280,7 @@ func TestInstallCommand_BinaryNotFound(t *testing.T) {
 	}
 
 	// Execute PreRunE - should fail
-	err = cmd.PreRunE(cmd, []string{})
+	err := cmd.PreRunE(cmd, []string{})
 	if err == nil {
 		t.Error("PreRunE should fail for nonexistent binary")
 	}
@@ -352,18 +295,7 @@ func TestInstallCommand_BinaryNotFound(t *testing.T) {
 }
 
 func TestInstallCommand_RequiresBinaryFlag(t *testing.T) {
-	// Create temp database
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize test database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
-	defer dbService.Close()
+	dbService := testutil.NewRepositoryService(t)
 
 	DBService = dbService
 	Config = &config.Config{Version: 1}
@@ -377,7 +309,7 @@ func TestInstallCommand_RequiresBinaryFlag(t *testing.T) {
 	cmd.SetErr(&buf)
 
 	// Should fail during flag parsing or execution
-	err = cmd.Execute()
+	err := cmd.Execute()
 	if err == nil {
 		t.Error("Command should fail when --binary flag is missing")
 	}

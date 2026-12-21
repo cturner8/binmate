@@ -2,8 +2,6 @@ package install
 
 import (
 	"archive/tar"
-	"archive/zip"
-	"compress/gzip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,72 +18,33 @@ import (
 func createTestTarGz(t *testing.T, files map[string]string) string {
 	t.Helper()
 
-	tmpDir := t.TempDir()
-	tarPath := filepath.Join(tmpDir, "test.tar.gz")
-
-	f, err := os.Create(tarPath)
-	if err != nil {
-		t.Fatalf("Failed to create tar file: %v", err)
-	}
-	defer f.Close()
-
-	gw := gzip.NewWriter(f)
-	defer gw.Close()
-
-	tw := tar.NewWriter(gw)
-	defer tw.Close()
-
+	entries := make([]testutil.ArchiveEntry, 0, len(files))
 	for name, content := range files {
-		header := &tar.Header{
+		entries = append(entries, testutil.ArchiveEntry{
 			Name:     name,
-			Mode:     0755,
-			Size:     int64(len(content)),
+			Body:     []byte(content),
+			Mode:     0o755,
 			Typeflag: tar.TypeReg,
-		}
-
-		if err := tw.WriteHeader(header); err != nil {
-			t.Fatalf("Failed to write tar header: %v", err)
-		}
-
-		if _, err := tw.Write([]byte(content)); err != nil {
-			t.Fatalf("Failed to write tar content: %v", err)
-		}
+		})
 	}
 
-	return tarPath
+	return testutil.NewTarGz(t, entries...)
 }
 
 // createTestZip creates a zip archive with test files
 func createTestZip(t *testing.T, files map[string]string) string {
 	t.Helper()
 
-	tmpDir := t.TempDir()
-	zipPath := filepath.Join(tmpDir, "test.zip")
-
-	f, err := os.Create(zipPath)
-	if err != nil {
-		t.Fatalf("Failed to create zip file: %v", err)
-	}
-	defer f.Close()
-
-	zw := zip.NewWriter(f)
-	defer zw.Close()
-
+	entries := make([]testutil.ArchiveEntry, 0, len(files))
 	for name, content := range files {
-		fw, err := zw.CreateHeader(&zip.FileHeader{
-			Name:   name,
-			Method: zip.Deflate,
+		entries = append(entries, testutil.ArchiveEntry{
+			Name: name,
+			Body: []byte(content),
+			Mode: 0o755,
 		})
-		if err != nil {
-			t.Fatalf("Failed to create zip header: %v", err)
-		}
-
-		if _, err := fw.Write([]byte(content)); err != nil {
-			t.Fatalf("Failed to write zip content: %v", err)
-		}
 	}
 
-	return zipPath
+	return testutil.NewZip(t, entries...)
 }
 
 // TestExtractTar tests tar.gz extraction
@@ -760,37 +719,11 @@ func TestExtractTar_LargeBinary(t *testing.T) {
 
 // Benchmark extraction performance
 func BenchmarkExtractTar(b *testing.B) {
-	files := map[string]string{
-		"bin/testbin": "binary content here",
-	}
-
-	// Create tar once
-	tmpFile, err := os.CreateTemp("", "bench-*.tar.gz")
-	if err != nil {
-		b.Fatalf("Failed to create temp file: %v", err)
-	}
-	tarPath := tmpFile.Name()
-	defer os.Remove(tarPath)
-	tmpFile.Close()
-
-	// Write tar
-	f, _ := os.Create(tarPath)
-	gw := gzip.NewWriter(f)
-	tw := tar.NewWriter(gw)
-
-	for name, content := range files {
-		header := &tar.Header{
-			Name:     name,
-			Mode:     0755,
-			Size:     int64(len(content)),
-			Typeflag: tar.TypeReg,
-		}
-		tw.WriteHeader(header)
-		tw.Write([]byte(content))
-	}
-	tw.Close()
-	gw.Close()
-	f.Close()
+	tarPath := testutil.NewTarGz(b, testutil.ArchiveEntry{
+		Name: "bin/testbin",
+		Body: []byte("binary content here"),
+		Mode: 0o755,
+	})
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -802,29 +735,11 @@ func BenchmarkExtractTar(b *testing.B) {
 }
 
 func BenchmarkExtractZip(b *testing.B) {
-	files := map[string]string{
-		"bin/testbin": "binary content here",
-	}
-
-	// Create zip once
-	tmpFile, err := os.CreateTemp("", "bench-*.zip")
-	if err != nil {
-		b.Fatalf("Failed to create temp file: %v", err)
-	}
-	zipPath := tmpFile.Name()
-	defer os.Remove(zipPath)
-	tmpFile.Close()
-
-	// Write zip
-	f, _ := os.Create(zipPath)
-	zw := zip.NewWriter(f)
-
-	for name, content := range files {
-		fw, _ := zw.Create(name)
-		fw.Write([]byte(content))
-	}
-	zw.Close()
-	f.Close()
+	zipPath := testutil.NewZip(b, testutil.ArchiveEntry{
+		Name: "bin/testbin",
+		Body: []byte("binary content here"),
+		Mode: 0o755,
+	})
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

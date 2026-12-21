@@ -9,23 +9,11 @@ import (
 
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
-func setupTestDB(t *testing.T) (*repository.Service, func()) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-
-	dbService := repository.NewService(db)
-	cleanup := func() {
-		db.Close()
-	}
-
-	return dbService, cleanup
+func setupTestDB(t *testing.T) *repository.Service {
+	return testutil.NewRepositoryService(t)
 }
 
 func createTestBinary(t *testing.T, dbService *repository.Service) *database.Binary {
@@ -68,8 +56,7 @@ func createTestInstallation(t *testing.T, dbService *repository.Service, binaryI
 }
 
 func TestGetActiveVersion(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
 
@@ -103,8 +90,7 @@ func TestGetActiveVersion(t *testing.T) {
 }
 
 func TestListVersions(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
 
@@ -132,8 +118,7 @@ func TestListVersions(t *testing.T) {
 }
 
 func TestListVersions_NotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	_, err := ListVersions("nonexistent", dbService)
 	if err == nil {
@@ -142,8 +127,7 @@ func TestListVersions_NotFound(t *testing.T) {
 }
 
 func TestSwitchVersion(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
 	installPath := t.TempDir()
@@ -188,8 +172,7 @@ func TestSwitchVersion(t *testing.T) {
 }
 
 func TestSwitchVersion_NotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	err := SwitchVersion("nonexistent", "v1.0.0", dbService)
 	if err == nil {
@@ -198,8 +181,7 @@ func TestSwitchVersion_NotFound(t *testing.T) {
 }
 
 func TestSwitchVersion_VersionNotInstalled(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
 
