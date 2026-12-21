@@ -29,6 +29,9 @@ func ReadConfig(flags ConfigFlags) Config {
 	v.SetDefault("version", 1)
 	v.SetDefault("binaries", []Binary{})
 	v.SetDefault("logLevel", logLevel)
+	if flags.LogLevel != "" {
+		v.Set("logLevel", flags.LogLevel)
+	}
 	v.SetDefault("global", GlobalConfig{
 		InstallPath: "",
 		Providers:   map[string]ProviderDefaults{},

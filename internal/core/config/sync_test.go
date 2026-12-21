@@ -2,10 +2,13 @@ package config
 
 import (
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
 func TestSyncToDatabase(t *testing.T) {
@@ -231,5 +234,187 @@ func TestSyncToDatabase_SourceFieldSetCorrectly(t *testing.T) {
 
 	if binaries[0].Source != "config" {
 		t.Errorf("Expected source='config' for config-managed binary, got '%s'", binaries[0].Source)
+	}
+}
+
+func TestSyncToDatabaseAppliesGlobalDefaults(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+	config := Config{
+		Version: 3,
+		Global: GlobalConfig{
+			InstallPath: "/global/bin",
+			Providers: map[string]ProviderDefaults{
+				"github": {Authenticated: true},
+			},
+		},
+		Binaries: []Binary{
+			{
+				Id:           "tool",
+				Name:         "Tool",
+				Alias:        "tool-alias",
+				Provider:     "github",
+				Path:         "owner/repo",
+				Format:       ".zip",
+				AssetRegex:   "special",
+				ReleaseRegex: "v",
+			},
+		},
+	}
+
+	if err := SyncToDatabase(config, dbService); err != nil {
+		t.Fatalf("SyncToDatabase: %v", err)
+	}
+	binary, err := dbService.Binaries.GetByUserID("tool")
+	if err != nil {
+		t.Fatalf("get synced binary: %v", err)
+	}
+	if binary.InstallPath == nil || *binary.InstallPath != "/global/bin" {
+		t.Errorf("install path = %v, want /global/bin", binary.InstallPath)
+	}
+	if !binary.Authenticated {
+		t.Error("authenticated = false, want global provider default")
+	}
+	if binary.Alias == nil || *binary.Alias != "tool-alias" {
+		t.Errorf("alias = %v, want tool-alias", binary.Alias)
+	}
+	if binary.AssetRegex == nil || *binary.AssetRegex != "special" {
+		t.Errorf("asset regex = %v, want special", binary.AssetRegex)
+	}
+	if binary.ReleaseRegex == nil || *binary.ReleaseRegex != "v" {
+		t.Errorf("release regex = %v, want v", binary.ReleaseRegex)
+	}
+	if binary.ConfigVersion != 3 {
+		t.Errorf("config version = %d, want 3", binary.ConfigVersion)
+	}
+}
+
+func TestSyncBinary(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+	config := Config{
+		Version: 1,
+		Global: GlobalConfig{
+			InstallPath: "/global/bin",
+		},
+		Binaries: []Binary{
+			{
+				Id:       "first",
+				Name:     "First",
+				Provider: "github",
+				Path:     "owner/first",
+				Format:   ".tar.gz",
+			},
+			{
+				Id:       "second",
+				Name:     "Second",
+				Provider: "github",
+				Path:     "owner/second",
+				Format:   ".zip",
+			},
+		},
+	}
+
+	if err := SyncBinary("second", config, dbService); err != nil {
+		t.Fatalf("SyncBinary: %v", err)
+	}
+	second, err := dbService.Binaries.GetByUserID("second")
+	if err != nil {
+		t.Fatalf("get second binary: %v", err)
+	}
+	if second.InstallPath == nil || *second.InstallPath != "/global/bin" {
+		t.Errorf("second install path = %v, want /global/bin", second.InstallPath)
+	}
+	if _, err := dbService.Binaries.GetByUserID("first"); err != database.ErrNotFound {
+		t.Errorf("first binary lookup error = %v, want %v", err, database.ErrNotFound)
+	}
+
+	config.Version = 2
+	config.Binaries[1].Name = "Second Updated"
+	if err := SyncBinary("second", config, dbService); err != nil {
+		t.Fatalf("SyncBinary update: %v", err)
+	}
+	second, err = dbService.Binaries.GetByUserID("second")
+	if err != nil {
+		t.Fatalf("get updated binary: %v", err)
+	}
+	if second.Name != "Second Updated" {
+		t.Errorf("updated name = %q, want %q", second.Name, "Second Updated")
+	}
+	if second.ConfigVersion != 2 {
+		t.Errorf("updated config version = %d, want 2", second.ConfigVersion)
+	}
+}
+
+func TestSyncBinaryNotInConfig(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+
+	err := SyncBinary("missing", Config{}, dbService)
+	if err == nil || !strings.Contains(err.Error(), "binary not found in config") {
+		t.Fatalf("SyncBinary error = %v, want missing config error", err)
+	}
+	binaries, listErr := dbService.Binaries.List()
+	if listErr != nil {
+		t.Fatalf("list binaries: %v", listErr)
+	}
+	if len(binaries) != 0 {
+		t.Errorf("binaries = %d, want 0", len(binaries))
+	}
+}
+
+func TestReadAndSync(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+	config := Config{
+		Version: 1,
+		Binaries: []Binary{
+			{
+				Id:       "tool",
+				Name:     "Tool",
+				Provider: "github",
+				Path:     "owner/repo",
+				Format:   ".zip",
+			},
+		},
+	}
+
+	synced, err := ReadAndSync(config, dbService)
+	if err != nil {
+		t.Fatalf("ReadAndSync: %v", err)
+	}
+	if !reflect.DeepEqual(synced, config) {
+		t.Errorf("returned config = %+v, want original config", synced)
+	}
+	if _, err := dbService.Binaries.GetByUserID("tool"); err != nil {
+		t.Fatalf("get synced binary: %v", err)
+	}
+}
+
+func TestSyncFunctionsPropagateDatabaseErrors(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+	if err := dbService.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+	config := Config{
+		Version: 1,
+		Binaries: []Binary{
+			{
+				Id:       "tool",
+				Name:     "Tool",
+				Provider: "github",
+				Path:     "owner/repo",
+				Format:   ".zip",
+			},
+		},
+	}
+
+	if err := SyncToDatabase(config, dbService); err == nil ||
+		!strings.Contains(err.Error(), "failed to sync config to database") {
+		t.Errorf("SyncToDatabase error = %v, want wrapped database error", err)
+	}
+	if err := SyncBinary("tool", config, dbService); err == nil ||
+		!strings.Contains(err.Error(), "failed to sync binary to database") {
+		t.Errorf("SyncBinary error = %v, want wrapped database error", err)
+	}
+	if _, err := ReadAndSync(config, dbService); err == nil ||
+		!strings.Contains(err.Error(), "failed to sync to database") {
+		t.Errorf("ReadAndSync error = %v, want wrapped database error", err)
 	}
 }
