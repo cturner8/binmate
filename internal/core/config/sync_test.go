@@ -1,28 +1,16 @@
 package config
 
 import (
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/database"
-	"cturner8/binmate/internal/database/repository"
 	"cturner8/binmate/internal/testutil"
 )
 
 func TestSyncToDatabase(t *testing.T) {
-	// Create temporary database
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
+	dbService := testutil.NewRepositoryService(t)
 
 	// Create test config
 	config := Config{
@@ -113,16 +101,7 @@ func TestSyncToDatabase_ManuallyAddedBinariesPersist(t *testing.T) {
 	// are NOT deleted when syncing config, even if they're not in the config file.
 	// See bug bm-5m2 for context.
 
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
+	dbService := testutil.NewRepositoryService(t)
 
 	// Create initial config with one binary
 	config := Config{
@@ -195,16 +174,7 @@ func TestSyncToDatabase_ManuallyAddedBinariesPersist(t *testing.T) {
 func TestSyncToDatabase_SourceFieldSetCorrectly(t *testing.T) {
 	// Verify that binaries from config get source='config'
 
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-	defer db.Close()
-
-	dbService := repository.NewService(db)
+	dbService := testutil.NewRepositoryService(t)
 
 	config := Config{
 		Version: 1,

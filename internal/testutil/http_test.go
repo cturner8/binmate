@@ -83,3 +83,19 @@ func TestRecordingTransportRejectsUnexpectedRequest(t *testing.T) {
 		t.Fatal("unexpected request should fail")
 	}
 }
+
+func TestUseDefaultTransport(t *testing.T) {
+	original := http.DefaultTransport
+	transport := NewRecordingTransport()
+
+	t.Run("replaces transport", func(t *testing.T) {
+		UseDefaultTransport(t, transport)
+		if http.DefaultTransport != transport {
+			t.Fatal("UseDefaultTransport did not replace http.DefaultTransport")
+		}
+	})
+
+	if http.DefaultTransport != original {
+		t.Fatal("UseDefaultTransport did not restore http.DefaultTransport")
+	}
+}

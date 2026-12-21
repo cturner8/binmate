@@ -7,28 +7,15 @@ import (
 
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
-func setupTestDB(t *testing.T) (*repository.Service, func()) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-
-	dbService := repository.NewService(db)
-	cleanup := func() {
-		db.Close()
-	}
-
-	return dbService, cleanup
+func setupTestDB(t *testing.T) *repository.Service {
+	return testutil.NewRepositoryService(t)
 }
 
 func TestAddBinaryFromURL(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	tests := []struct {
 		name        string
@@ -80,8 +67,7 @@ func TestAddBinaryFromURL(t *testing.T) {
 }
 
 func TestAddBinaryFromURL_Duplicate(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	url := "https://github.com/cli/cli/releases/download/v2.30.0/gh_2.30.0_linux_amd64.tar.gz"
 
@@ -103,8 +89,7 @@ func TestAddBinaryFromURL_Duplicate(t *testing.T) {
 }
 
 func TestRemoveBinary(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Add a binary first
 	url := "https://github.com/cli/cli/releases/download/v2.30.0/gh_2.30.0_linux_amd64.tar.gz"
@@ -127,8 +112,7 @@ func TestRemoveBinary(t *testing.T) {
 }
 
 func TestRemoveBinary_NotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	err := RemoveBinary("nonexistent", dbService, false)
 	if err == nil {
@@ -137,8 +121,7 @@ func TestRemoveBinary_NotFound(t *testing.T) {
 }
 
 func TestListBinariesWithDetails(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Initially should be empty
 	binaries, err := ListBinariesWithDetails(dbService)
@@ -167,8 +150,7 @@ func TestListBinariesWithDetails(t *testing.T) {
 }
 
 func TestGetBinaryByID(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Add a binary
 	url := "https://github.com/cli/cli/releases/download/v2.30.0/gh_2.30.0_linux_amd64.tar.gz"
@@ -191,8 +173,7 @@ func TestGetBinaryByID(t *testing.T) {
 }
 
 func TestGetBinaryByID_NotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	_, err := GetBinaryByID("nonexistent", dbService)
 	if err == nil {
@@ -201,8 +182,7 @@ func TestGetBinaryByID_NotFound(t *testing.T) {
 }
 
 func TestImportBinary(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Create a test binary file
 	tmpDir := t.TempDir()
@@ -252,8 +232,7 @@ func TestImportBinary(t *testing.T) {
 }
 
 func TestImportBinary_NonExistentFile(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	_, err := ImportBinary("/nonexistent/path/to/binary", "testbinary", dbService)
 	if err == nil {
@@ -262,8 +241,7 @@ func TestImportBinary_NonExistentFile(t *testing.T) {
 }
 
 func TestImportBinary_EmptyName(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	tmpDir := t.TempDir()
 	testBinaryPath := filepath.Join(tmpDir, "testbinary")
@@ -279,8 +257,7 @@ func TestImportBinary_EmptyName(t *testing.T) {
 }
 
 func TestImportBinaryWithOptions_CustomVersion(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	tmpDir := t.TempDir()
 	testBinaryPath := filepath.Join(tmpDir, "testbinary")
@@ -311,8 +288,7 @@ func TestImportBinaryWithOptions_CustomVersion(t *testing.T) {
 }
 
 func TestImportBinaryWithOptions_KeepLocation(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	tmpDir := t.TempDir()
 	testBinaryPath := filepath.Join(tmpDir, "testbinary")
@@ -352,8 +328,7 @@ func TestImportBinaryWithOptions_KeepLocation(t *testing.T) {
 }
 
 func TestImportBinaryWithOptions_GitHubURL(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	tmpDir := t.TempDir()
 	testBinaryPath := filepath.Join(tmpDir, "gh")
@@ -405,8 +380,7 @@ func TestImportBinaryWithOptions_GitHubURL(t *testing.T) {
 }
 
 func TestImportBinaryWithOptions_GitHubURL_ExplicitVersion(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	tmpDir := t.TempDir()
 	testBinaryPath := filepath.Join(tmpDir, "gh")
@@ -438,8 +412,7 @@ func TestImportBinaryWithOptions_GitHubURL_ExplicitVersion(t *testing.T) {
 }
 
 func TestImportBinary_Duplicate(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	tmpDir := t.TempDir()
 	testBinaryPath := filepath.Join(tmpDir, "testbinary")
@@ -466,8 +439,7 @@ func TestImportBinary_Duplicate(t *testing.T) {
 }
 
 func TestRemoveBinary_WithFiles(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Create test directory structure
 	tmpDir := t.TempDir()
@@ -560,8 +532,7 @@ func TestRemoveBinary_WithFiles(t *testing.T) {
 }
 
 func TestRemoveBinary_WithoutFiles(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Create test directory structure
 	tmpDir := t.TempDir()
@@ -646,8 +617,7 @@ func TestRemoveBinary_WithoutFiles(t *testing.T) {
 }
 
 func TestRemoveBinary_MissingFiles(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Create binary in database without creating actual files
 	binary := &database.Binary{
@@ -701,8 +671,7 @@ func TestRemoveBinary_MissingFiles(t *testing.T) {
 }
 
 func TestRemoveBinary_MultipleInstallations(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	// Create test directory structure with multiple versions
 	tmpDir := t.TempDir()

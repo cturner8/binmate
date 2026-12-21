@@ -2,41 +2,28 @@ package update
 
 import (
 	"bytes"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/core/config"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
-func setupTestEnv(t *testing.T) (*repository.Service, *config.Config, func()) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-
-	dbService := repository.NewService(db)
+func setupTestEnv(t *testing.T) (*repository.Service, *config.Config) {
+	dbService := testutil.NewRepositoryService(t)
 
 	cfg := &config.Config{
 		Version:  1,
 		Binaries: []config.Binary{},
 	}
 
-	cleanup := func() {
-		db.Close()
-	}
-
-	return dbService, cfg, cleanup
+	return dbService, cfg
 }
 
 func TestUpdateCommand_NonExistent(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService
@@ -55,8 +42,7 @@ func TestUpdateCommand_NonExistent(t *testing.T) {
 }
 
 func TestUpdateCommand_MissingBinaryFlag(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService
@@ -75,8 +61,7 @@ func TestUpdateCommand_MissingBinaryFlag(t *testing.T) {
 }
 
 func TestUpdateCommand_Shorthand(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService
@@ -117,8 +102,7 @@ func TestUpdateCommand_Help(t *testing.T) {
 }
 
 func TestUpdateCommandAllEmpty(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService
@@ -137,8 +121,7 @@ func TestUpdateCommandAllEmpty(t *testing.T) {
 }
 
 func TestUpdateCommandAllReportsUnsupportedProvider(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"testing"
 )
 
 // HTTPResponse describes a queued response returned by RecordingTransport.
@@ -101,6 +102,17 @@ func (t *RecordingTransport) RemainingResponses() int {
 	defer t.mu.Unlock()
 
 	return len(t.responses)
+}
+
+// UseDefaultTransport replaces http.DefaultTransport for the lifetime of the test.
+func UseDefaultTransport(t testing.TB, transport http.RoundTripper) {
+	t.Helper()
+
+	previous := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() {
+		http.DefaultTransport = previous
+	})
 }
 
 func snapshotRequest(request *http.Request) (RecordedRequest, error) {

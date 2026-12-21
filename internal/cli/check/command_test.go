@@ -3,7 +3,6 @@ package check
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"net/http"
 	"runtime"
 	"strings"
@@ -190,35 +189,29 @@ func TestCheckCommandValidation(t *testing.T) {
 	}
 }
 
-type releaseRoundTripFunc func(*http.Request) (*http.Response, error)
-
-func (function releaseRoundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
-	return function(request)
-}
-
 func useLatestReleaseTransport(t *testing.T, tag string) {
 	t.Helper()
 
-	previous := http.DefaultTransport
-	http.DefaultTransport = releaseRoundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if request.URL.String() != "https://api.github.com/repos/owner/repo/releases/latest" {
-			t.Errorf("unexpected URL %q", request.URL)
-		}
-		assetName := fmt.Sprintf("tool_%s_%s.zip", runtime.GOOS, runtime.GOARCH)
-		body := fmt.Sprintf(
-			`{"tag_name":%q,"assets":[{"id":42,"name":%q}]}`,
-			tag,
-			assetName,
-		)
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Status:     "200 OK",
-			Header:     http.Header{"Content-Type": []string{"application/json"}},
-			Body:       io.NopCloser(strings.NewReader(body)),
-			Request:    request,
-		}, nil
+	assetName := fmt.Sprintf("tool_%s_%s.zip", runtime.GOOS, runtime.GOARCH)
+	body := []byte(fmt.Sprintf(
+		`{"tag_name":%q,"assets":[{"id":42,"name":%q}]}`,
+		tag,
+		assetName,
+	))
+	transport := testutil.NewRecordingTransport(testutil.HTTPResponse{
+		Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body:   body,
 	})
+	testutil.UseDefaultTransport(t, transport)
 	t.Cleanup(func() {
-		http.DefaultTransport = previous
+		requests := transport.Requests()
+		if len(requests) != 1 {
+			t.Errorf("requests = %d, want 1", len(requests))
+			return
+		}
+		wantURL := "https://api.github.com/repos/owner/repo/releases/latest"
+		if requests[0].URL != wantURL {
+			t.Errorf("request URL = %q, want %q", requests[0].URL, wantURL)
+		}
 	})
 }
