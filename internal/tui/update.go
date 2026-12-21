@@ -54,6 +54,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case binarySavedMsg:
 		if msg.err != nil {
 			m.errorMessage = msg.err.Error()
+			m.successMessage = ""
 		} else {
 			// Return to binaries list and reload
 			m.currentView = viewBinariesList
@@ -203,6 +204,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case successMsg:
 		m.successMessage = msg.message
 		m.errorMessage = ""
+		if m.bulkOperationInProgress {
+			m.bulkOperationInProgress = false
+			m.loading = true
+			return m, loadBinaries(m.dbService)
+		}
 		return m, nil
 
 	case errorMsg:
@@ -471,7 +477,7 @@ func (m model) updateBinariesList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// This prevents space from falling through to other handlers
 	// Check both msg.String() and the actual rune to be absolutely sure
 	keyStr := msg.String()
-	if keyStr == keySpace || keyStr == " " {
+	if keyStr == keySpace || keyStr == " " || keyStr == "space" {
 		if m.bulkSelectMode {
 			binariesToShow := getDisplayBinaries(m.binaries, m.activeFilters, m.searchQuery, m.sortMode, m.sortAscending)
 			if len(binariesToShow) > 0 && m.selectedIndex < len(binariesToShow) {
@@ -549,6 +555,7 @@ func (m model) updateBinariesList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.errorMessage = ""
 				m.successMessage = ""
 				m.loading = true
+				m.bulkOperationInProgress = true
 				return m, updateAllBinaries(m.dbService, selectedBinariesList)
 			}
 		} else if len(binariesToShow) > 0 && m.selectedIndex < len(binariesToShow) {
@@ -565,6 +572,7 @@ func (m model) updateBinariesList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.errorMessage = ""
 			m.successMessage = ""
 			m.loading = true
+			m.bulkOperationInProgress = true
 			return m, updateAllBinaries(m.dbService, m.binaries)
 		}
 
@@ -627,6 +635,12 @@ func (m model) updateBinariesList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Toggle filter panel
 		m.filterPanelOpen = !m.filterPanelOpen
 
+	case keyBulkMode:
+		m.bulkSelectMode = !m.bulkSelectMode
+		if !m.bulkSelectMode {
+			m.selectedBinaries = make(map[int]bool)
+		}
+
 	case keyNextSort:
 		// Cycle through sort modes
 		switch m.sortMode {
@@ -641,11 +655,17 @@ func (m model) updateBinariesList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		default:
 			m.sortMode = "name"
 		}
+		if m.bulkSelectMode {
+			m.selectedBinaries = make(map[int]bool)
+		}
 		m.successMessage = fmt.Sprintf("Sort by: %s", m.sortMode)
 
 	case keySortOrder:
 		// Toggle sort order
 		m.sortAscending = !m.sortAscending
+		if m.bulkSelectMode {
+			m.selectedBinaries = make(map[int]bool)
+		}
 		direction := "ascending"
 		if !m.sortAscending {
 			direction = "descending"
