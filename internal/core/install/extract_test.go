@@ -603,6 +603,9 @@ func TestGetLocalDataDirIgnoresEmptyXDGDataHome(t *testing.T) {
 
 // TestExtractAsset tests the main extraction function
 func TestExtractAsset_TarGz(t *testing.T) {
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
 	files := map[string]string{
 		"mybin": "binary content",
 	}
@@ -614,16 +617,23 @@ func TestExtractAsset_TarGz(t *testing.T) {
 		Format: ".tar.gz",
 	}
 
-	// Note: This will fail because getExtractPath tries to use real paths
-	// We're testing the dispatch logic here
-	_, err := ExtractAsset(tarPath, binary, "v1.0.0")
-	// We expect an error about extract path, but not about format
-	if err != nil && err.Error() == "unsupported asset format: .tar.gz" {
-		t.Error("Should not report unsupported format for .tar.gz")
+	extractedPath, err := ExtractAsset(tarPath, binary, "v1.0.0")
+	if err != nil {
+		t.Fatalf("ExtractAsset tar.gz: %v", err)
+	}
+	content, err := os.ReadFile(extractedPath)
+	if err != nil {
+		t.Fatalf("read extracted tar.gz binary: %v", err)
+	}
+	if string(content) != "binary content" {
+		t.Errorf("tar.gz content = %q, want binary content", content)
 	}
 }
 
 func TestExtractAsset_Zip(t *testing.T) {
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
 	files := map[string]string{
 		"mybin": "binary content",
 	}
@@ -635,12 +645,16 @@ func TestExtractAsset_Zip(t *testing.T) {
 		Format: ".zip",
 	}
 
-	// Note: This will fail because getExtractPath tries to use real paths
-	// We're testing the dispatch logic here
-	_, err := ExtractAsset(zipPath, binary, "v1.0.0")
-	// We expect an error about extract path, but not about format
-	if err != nil && err.Error() == "unsupported asset format: .zip" {
-		t.Error("Should not report unsupported format for .zip")
+	extractedPath, err := ExtractAsset(zipPath, binary, "v1.0.0")
+	if err != nil {
+		t.Fatalf("ExtractAsset zip: %v", err)
+	}
+	content, err := os.ReadFile(extractedPath)
+	if err != nil {
+		t.Fatalf("read extracted zip binary: %v", err)
+	}
+	if string(content) != "binary content" {
+		t.Errorf("zip content = %q, want binary content", content)
 	}
 }
 
