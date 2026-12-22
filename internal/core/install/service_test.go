@@ -347,6 +347,9 @@ func TestInstallBinaryReactivatesExistingVersion(t *testing.T) {
 	if activeVersion.InstallationID != installation.ID {
 		t.Errorf("active installation = %d, want %d", activeVersion.InstallationID, installation.ID)
 	}
+	if want := filepath.Join(installPath, alias); activeVersion.SymlinkPath != want {
+		t.Errorf("symlink path = %q, want %q", activeVersion.SymlinkPath, want)
+	}
 	target, err := os.Readlink(activeVersion.SymlinkPath)
 	if err != nil {
 		t.Fatalf("read active symlink: %v", err)

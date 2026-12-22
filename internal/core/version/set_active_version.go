@@ -28,9 +28,31 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 
 	targetInstallPath := filepath.Join(installPath, symlinkName)
 
+	versionPath, err = filepath.Abs(versionPath)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve version path: %w", err)
+	}
+	resolvedVersionPath, err := filepath.EvalSymlinks(versionPath)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve version path: %w", err)
+	}
+
 	// Remove existing symlink/file if present
-	_, err = os.Lstat(targetInstallPath)
+	info, err := os.Lstat(targetInstallPath)
 	if err == nil {
+		resolvedTargetPath, resolveErr := filepath.EvalSymlinks(targetInstallPath)
+		if resolveErr == nil {
+			resolvedTargetPath, resolveErr = filepath.Abs(resolvedTargetPath)
+			if resolveErr != nil {
+				return "", fmt.Errorf("unable to resolve install path: %w", resolveErr)
+			}
+			if resolvedVersionPath == resolvedTargetPath {
+				if info.Mode()&os.ModeSymlink != 0 {
+					return targetInstallPath, nil
+				}
+				return "", nil
+			}
+		}
 		// File exists, remove it
 		if err := os.Remove(targetInstallPath); err != nil {
 			return "", fmt.Errorf("unable to remove existing symlink: %w", err)
