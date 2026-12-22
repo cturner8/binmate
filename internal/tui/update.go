@@ -35,6 +35,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.scroll(3)
 			}
 			return m, nil
+		case tea.MouseMsg:
+			return m, nil
 		case tea.KeyPressMsg:
 			switch msg.Code {
 			case tea.KeyPgUp:

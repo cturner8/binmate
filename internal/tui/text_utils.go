@@ -28,7 +28,7 @@ func truncateText(text string, width int) string {
 	if width < minTruncateWidth {
 		// Not enough space for ellipsis, just truncate
 		if width > 0 {
-			return text[:width]
+			return text[:min(width, len(text))]
 		}
 		return ""
 	}
@@ -51,7 +51,7 @@ func truncatePathEnd(path string, width int) string {
 
 	if width < minTruncateWidth {
 		if width > 0 {
-			return path[len(path)-width:]
+			return path[len(path)-min(width, len(path)):]
 		}
 		return ""
 	}

@@ -154,12 +154,17 @@ func TestScrollResetsOnViewChangeAndNarrowResize(t *testing.T) {
 		t.Fatalf("view change retained offset: view=%v offset=%d", m.currentView, m.scrollOffset)
 	}
 
-	m.currentView = viewBinariesList
-	m.loading = false
-	m.binaries = []BinaryWithMetadata{{Binary: &database.Binary{Name: "Binary"}}}
-	updated, _ = m.Update(tea.WindowSizeMsg{Width: 1, Height: 1})
-	m = updated.(model)
-	assertActiveTargetVisible(t, m)
+	for _, view := range []viewState{viewBinariesList, viewVersions} {
+		m.currentView = view
+		m.loading = false
+		m.binaries = []BinaryWithMetadata{{Binary: &database.Binary{Name: "Binary"}}}
+		m.installations = []*database.Installation{{Version: "v"}}
+		for width := 1; width <= 30; width++ {
+			updated, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 1})
+			m = updated.(model)
+			assertActiveTargetVisible(t, m)
+		}
+	}
 }
 
 func TestCropExcludesOffscreenMouseTargets(t *testing.T) {
