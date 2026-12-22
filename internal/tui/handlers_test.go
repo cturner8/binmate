@@ -184,6 +184,25 @@ func TestAddBinaryURLAndFormTransitions(t *testing.T) {
 	}
 }
 
+func TestAddBinaryURLAcceptsPastedURL(t *testing.T) {
+	state := initialModel(testutil.NewRepositoryService(t), &config.Config{})
+	updated, _ := state.updateBinariesList(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	state = updated.(model)
+
+	url := "https://github.com/owner/repo/releases/download/v1.2.3/tool_linux_amd64.zip"
+	updated, _ = state.Update(tea.PasteMsg{Content: url})
+	result := updated.(model)
+
+	if result.urlTextInput.Value() != url {
+		t.Errorf("pasted URL = %q, want %q", result.urlTextInput.Value(), url)
+	}
+
+	updated, _ = result.updateAddBinaryURL(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if updated.(model).currentView != viewAddBinaryForm {
+		t.Errorf("view after submitting pasted URL = %v, want %v", updated.(model).currentView, viewAddBinaryForm)
+	}
+}
+
 func TestInstallAndImportTransitions(t *testing.T) {
 	state := initialModel(testutil.NewRepositoryService(t), &config.Config{})
 	state.currentView = viewInstallBinary

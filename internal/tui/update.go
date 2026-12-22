@@ -32,6 +32,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		return m, nil
 
+	case tea.PasteMsg:
+		return m.updatePaste(msg)
+
 	case binariesLoadedMsg:
 		m.loading = false
 		if msg.err != nil {
@@ -299,6 +302,36 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+func (m model) updatePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+
+	switch m.currentView {
+	case viewBinariesList:
+		if m.searchMode {
+			m.searchTextInput, cmd = m.searchTextInput.Update(msg)
+		}
+	case viewAddBinaryURL:
+		m.urlTextInput, cmd = m.urlTextInput.Update(msg)
+	case viewAddBinaryForm:
+		m.formInputs[m.focusedField], cmd = m.formInputs[m.focusedField].Update(msg)
+	case viewInstallBinary:
+		m.installVersionInput, cmd = m.installVersionInput.Update(msg)
+	case viewImportBinary:
+		switch m.importFocusIdx {
+		case 0:
+			m.importPathInput, cmd = m.importPathInput.Update(msg)
+		case 1:
+			m.importNameInput, cmd = m.importNameInput.Update(msg)
+		case 2:
+			m.importURLInput, cmd = m.importURLInput.Update(msg)
+		case 3:
+			m.importVersionInput, cmd = m.importVersionInput.Update(msg)
+		}
+	}
+
+	return m, cmd
 }
 
 // updateBinariesList handles updates for the binaries list view
