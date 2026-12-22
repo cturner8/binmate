@@ -66,6 +66,28 @@ func (l *mouseLayout) String() string {
 	return l.content.String()
 }
 
+func (l *mouseLayout) crop(offset, height int) {
+	if height <= 0 {
+		return
+	}
+
+	lines := strings.Split(l.String(), "\n")
+	offset = max(0, min(offset, max(0, len(lines)-height)))
+	end := min(len(lines), offset+height)
+	l.content.Reset()
+	l.content.WriteString(strings.Join(lines[offset:end], "\n"))
+
+	targets := l.targets[:0]
+	for _, target := range l.targets {
+		if target.startY >= offset && target.startY < end {
+			target.startY -= offset
+			target.endY -= offset
+			targets = append(targets, target)
+		}
+	}
+	l.targets = targets
+}
+
 func (l *mouseLayout) OnMouse(msg tea.MouseMsg) tea.Cmd {
 	click, ok := msg.(tea.MouseClickMsg)
 	if !ok || click.Button != tea.MouseLeft {

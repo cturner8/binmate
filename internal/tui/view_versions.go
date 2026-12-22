@@ -77,7 +77,7 @@ func (m model) renderVersionsInto(b *mouseLayout) {
 	}
 
 	// Account for padding: 2 chars per column (5 columns = 10 total)
-	totalWidth := availableWidth - columnPadding5
+	totalWidth := max(0, availableWidth-columnPadding5)
 
 	// Allocate proportional widths: Active 5%, Version 20%, Installed 20%, Size 15%, Path 40%
 	activeWidth := int(float64(totalWidth) * 0.05)

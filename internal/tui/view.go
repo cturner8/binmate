@@ -4,6 +4,7 @@ import tea "charm.land/bubbletea/v2"
 
 func (m model) View() tea.View {
 	layout := m.renderLayout()
+	layout.crop(m.visibleOffset(layout, m.scrollOffset), m.height)
 	v := tea.NewView(layout.String())
 	v.WindowTitle = "binmate"
 	v.AltScreen = true
