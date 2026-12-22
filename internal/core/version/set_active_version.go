@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
+	"path/filepath"
 )
 
 func SetActiveVersion(versionPath string, initialInstallPath string, binaryName string, alias *string) (string, error) {
@@ -26,7 +26,7 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 		symlinkName = *alias
 	}
 
-	targetInstallPath := path.Join(installPath, symlinkName)
+	targetInstallPath := filepath.Join(installPath, symlinkName)
 
 	// Remove existing symlink/file if present
 	_, err = os.Lstat(targetInstallPath)

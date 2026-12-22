@@ -10,10 +10,28 @@ export default defineConfig({
   lastUpdated: true,
 
   head: [
-    ["link", { rel: "icon", type: "image/png", href: "/favicon-96x96.png?v=20261213", sizes: "96x96" }],
-    ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=20261213" }],
+    [
+      "link",
+      {
+        rel: "icon",
+        type: "image/png",
+        href: "/favicon-96x96.png?v=20261213",
+        sizes: "96x96",
+      },
+    ],
+    [
+      "link",
+      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=20261213" },
+    ],
     ["link", { rel: "shortcut icon", href: "/favicon.ico?v=20261213" }],
-    ["link", { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png?v=20261213" }],
+    [
+      "link",
+      {
+        rel: "apple-touch-icon",
+        sizes: "180x180",
+        href: "/apple-touch-icon.png?v=20261213",
+      },
+    ],
     ["meta", { name: "apple-mobile-web-app-title", content: "binmate" }],
     ["link", { rel: "manifest", href: "/site.webmanifest?v=20261213" }],
     ["meta", { name: "theme-color", content: "#F97316" }],
@@ -36,7 +54,12 @@ export default defineConfig({
   },
 
   themeConfig: {
-  logo: "/logo.svg",
+    siteTitle: false,
+    logo: {
+      light: "/logo-wordmark-light.svg",
+      dark: "/logo-wordmark-dark.svg",
+      alt: "binmate logo",
+    },
     // https://vitepress.dev/reference/default-theme-config
     nav: [
       { text: "Home", link: "/" },
@@ -68,7 +91,10 @@ export default defineConfig({
         },
         {
           text: "Contributing",
-          items: [{ text: "Releasing", link: "/contributing/releasing" }],
+          items: [
+            { text: "Testing", link: "/contributing/testing" },
+            { text: "Releasing", link: "/contributing/releasing" },
+          ],
         },
       ],
       "/reference/": [
@@ -87,7 +113,10 @@ export default defineConfig({
       "/contributing/": [
         {
           text: "Contributing",
-          items: [{ text: "Releasing", link: "/contributing/releasing" }],
+          items: [
+            { text: "Testing", link: "/contributing/testing" },
+            { text: "Releasing", link: "/contributing/releasing" },
+          ],
         },
       ],
     },

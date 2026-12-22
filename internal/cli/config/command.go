@@ -34,27 +34,29 @@ Example:
 		SilenceUsage:  true,
 		SilenceErrors: false,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if Config == nil {
+				return fmt.Errorf("configuration not initialised")
+			}
+			output := cmd.OutOrStdout()
 			if showJSON {
-				// Output config as JSON
 				jsonData, err := json.MarshalIndent(Config, "", "  ")
 				if err != nil {
 					return fmt.Errorf("failed to marshal config: %w", err)
 				}
-				fmt.Println(string(jsonData))
+				fmt.Fprintln(output, string(jsonData))
 				return nil
 			}
 
-			// Output config as human-readable format
-			fmt.Println("binmate Configuration")
-			fmt.Println("====================")
-			fmt.Printf("Binaries: %d\n", len(Config.Binaries))
-			fmt.Println()
+			fmt.Fprintln(output, "binmate Configuration")
+			fmt.Fprintln(output, "====================")
+			fmt.Fprintf(output, "Binaries: %d\n", len(Config.Binaries))
+			fmt.Fprintln(output)
 
 			if len(Config.Binaries) > 0 {
-				fmt.Printf("%-20s %-15s %s\n", "ID", "Name", "Provider")
-				fmt.Println("---")
+				fmt.Fprintf(output, "%-20s %-15s %s\n", "ID", "Name", "Provider")
+				fmt.Fprintln(output, "---")
 				for _, b := range Config.Binaries {
-					fmt.Printf("%-20s %-15s %s:%s\n", b.Id, b.Name, b.Provider, b.Path)
+					fmt.Fprintf(output, "%-20s %-15s %s:%s\n", b.Id, b.Name, b.Provider, b.Path)
 				}
 			}
 

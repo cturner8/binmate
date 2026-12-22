@@ -2,7 +2,6 @@
 
 [![Tests](https://github.com/cturner8/binmate/actions/workflows/test.yml/badge.svg)](https://github.com/cturner8/binmate/actions/workflows/test.yml)
 [![Release](https://github.com/cturner8/binmate/actions/workflows/release.yml/badge.svg)](https://github.com/cturner8/binmate/actions/workflows/release.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/cturner8/binmate)](https://goreportcard.com/report/github.com/cturner8/binmate)
 
 > This was originally developed as a submission for the [2026 DEV GitHub Copilot CLI challenge](https://dev.to/devteam/join-the-github-copilot-cli-challenge-win-github-universe-tickets-copilot-pro-subscriptions-and-50af).
 
@@ -10,7 +9,7 @@
 
 **binmate** is a CLI/TUI application for managing binary installations from GitHub releases. It provides an easy way to install, manage, and switch between different versions of command-line tools.
 
-![cover image](./images/cover.png)
+![cover image](./docs/src/public/images/cover-new.png)
 
 ### Key Features
 

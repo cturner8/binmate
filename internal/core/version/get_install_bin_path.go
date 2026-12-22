@@ -3,7 +3,7 @@ package version
 import (
 	"fmt"
 	"os"
-	"path"
+	"path/filepath"
 	"runtime"
 )
 
@@ -16,14 +16,14 @@ func getInstallBinPath(userInstallPath string) (string, error) {
 				return "", fmt.Errorf("unable to find user cache directory: %s", err)
 			}
 
-			installPath = path.Join(cacheDir, "binmate", "bin")
+			installPath = filepath.Join(cacheDir, "binmate", "bin")
 		} else {
 			homeDir, err := os.UserHomeDir()
 			if err != nil {
 				return "", fmt.Errorf("unable to find user home directory: %s", err)
 			}
 
-			installPath = path.Join(homeDir, ".local", "bin")
+			installPath = filepath.Join(homeDir, ".local", "bin")
 		}
 	}
 

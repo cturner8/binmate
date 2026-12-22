@@ -3,27 +3,17 @@ package version
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
-func setupTestDB(t *testing.T) (*repository.Service, func()) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-
-	dbService := repository.NewService(db)
-	cleanup := func() {
-		db.Close()
-	}
-
-	return dbService, cleanup
+func setupTestDB(t *testing.T) *repository.Service {
+	return testutil.NewRepositoryService(t)
 }
 
 func createTestBinary(t *testing.T, dbService *repository.Service) *database.Binary {
@@ -66,8 +56,7 @@ func createTestInstallation(t *testing.T, dbService *repository.Service, binaryI
 }
 
 func TestGetActiveVersion(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
 
@@ -101,8 +90,7 @@ func TestGetActiveVersion(t *testing.T) {
 }
 
 func TestListVersions(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
 
@@ -130,8 +118,7 @@ func TestListVersions(t *testing.T) {
 }
 
 func TestListVersions_NotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	_, err := ListVersions("nonexistent", dbService)
 	if err == nil {
@@ -140,40 +127,52 @@ func TestListVersions_NotFound(t *testing.T) {
 }
 
 func TestSwitchVersion(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
-	createTestInstallation(t, dbService, binary.ID, "v1.0.0")
-	createTestInstallation(t, dbService, binary.ID, "v2.0.0")
-
-	// Set initial active version
-	tmpDir := t.TempDir()
-	symlinkPath := filepath.Join(tmpDir, "testbin-link")
-
-	// Get the first installation
-	installation1, err := dbService.Installations.Get(binary.ID, "v1.0.0")
-	if err != nil {
-		t.Fatalf("Failed to get installation: %v", err)
+	installPath := t.TempDir()
+	alias := "active-tool"
+	binary.InstallPath = &installPath
+	binary.Alias = &alias
+	if err := dbService.Binaries.Update(binary); err != nil {
+		t.Fatalf("Failed to update binary paths: %v", err)
 	}
 
-	if err := dbService.Versions.Set(binary.ID, installation1.ID, symlinkPath); err != nil {
-		t.Fatalf("Failed to set initial version: %v", err)
+	installation1 := createTestInstallation(t, dbService, binary.ID, "v1.0.0")
+	installation2 := createTestInstallation(t, dbService, binary.ID, "v2.0.0")
+	if err := SwitchVersion(binary.UserID, "v1.0.0", dbService); err != nil {
+		t.Fatalf("SwitchVersion v1.0.0: %v", err)
 	}
 
-	// Switch to v2.0.0
-	// Note: This will fail because SetActiveVersion tries to create actual symlinks
-	// In a real test, we'd need to mock the file system or use a test directory
-	err = SwitchVersion(binary.UserID, "v2.0.0", dbService)
-	// We expect this to fail due to symlink creation, but it validates the logic
+	if err := SwitchVersion(binary.UserID, "v2.0.0", dbService); err != nil {
+		t.Fatalf("SwitchVersion v2.0.0: %v", err)
+	}
+
+	activeVersion, err := dbService.Versions.Get(binary.ID)
 	if err != nil {
-		t.Logf("SwitchVersion failed as expected due to symlink: %v", err)
+		t.Fatalf("get active version: %v", err)
+	}
+	if activeVersion.InstallationID != installation2.ID {
+		t.Errorf("active installation = %d, want %d", activeVersion.InstallationID, installation2.ID)
+	}
+	wantSymlink := filepath.Join(installPath, alias)
+	if activeVersion.SymlinkPath != wantSymlink {
+		t.Errorf("symlink path = %q, want %q", activeVersion.SymlinkPath, wantSymlink)
+	}
+	target, err := os.Readlink(wantSymlink)
+	if err != nil {
+		t.Fatalf("read active symlink: %v", err)
+	}
+	if target != installation2.InstalledPath {
+		t.Errorf("symlink target = %q, want %q", target, installation2.InstalledPath)
+	}
+	if target == installation1.InstalledPath {
+		t.Error("symlink still points to the previous installation")
 	}
 }
 
 func TestSwitchVersion_NotFound(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	err := SwitchVersion("nonexistent", "v1.0.0", dbService)
 	if err == nil {
@@ -182,8 +181,7 @@ func TestSwitchVersion_NotFound(t *testing.T) {
 }
 
 func TestSwitchVersion_VersionNotInstalled(t *testing.T) {
-	dbService, cleanup := setupTestDB(t)
-	defer cleanup()
+	dbService := setupTestDB(t)
 
 	binary := createTestBinary(t, dbService)
 
@@ -347,5 +345,95 @@ func TestSetActiveVersion_WithAlias(t *testing.T) {
 	}
 	if target != binary {
 		t.Errorf("Expected symlink to point to %s, got %s", binary, target)
+	}
+}
+
+func TestSetActiveVersionReplacesExistingFile(t *testing.T) {
+	binDir := t.TempDir()
+	targetPath := filepath.Join(binDir, "tool")
+	if err := os.WriteFile(targetPath, []byte("old"), 0o644); err != nil {
+		t.Fatalf("write existing target: %v", err)
+	}
+	binaryPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(binaryPath, []byte("binary"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+
+	createdPath, err := SetActiveVersion(binaryPath, binDir, "tool", nil)
+	if err != nil {
+		t.Fatalf("SetActiveVersion: %v", err)
+	}
+	target, err := os.Readlink(createdPath)
+	if err != nil {
+		t.Fatalf("read created symlink: %v", err)
+	}
+	if target != binaryPath {
+		t.Errorf("symlink target = %q, want %q", target, binaryPath)
+	}
+}
+
+func TestSetActiveVersionRejectsNonEmptyDirectoryAtTarget(t *testing.T) {
+	binDir := t.TempDir()
+	targetPath := filepath.Join(binDir, "tool")
+	if err := os.Mkdir(targetPath, 0o755); err != nil {
+		t.Fatalf("create target directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(targetPath, "keep"), []byte("data"), 0o644); err != nil {
+		t.Fatalf("populate target directory: %v", err)
+	}
+
+	_, err := SetActiveVersion(filepath.Join(t.TempDir(), "tool"), binDir, "tool", nil)
+	if err == nil {
+		t.Fatal("SetActiveVersion should fail for a non-empty target directory")
+	}
+	if !strings.Contains(err.Error(), "unable to remove existing symlink") {
+		t.Errorf("error = %q, want remove error", err)
+	}
+}
+
+func TestSetActiveVersionEmptyAliasUsesBinaryName(t *testing.T) {
+	emptyAlias := ""
+	binaryPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(binaryPath, []byte("binary"), 0o755); err != nil {
+		t.Fatalf("write binary: %v", err)
+	}
+	binDir := t.TempDir()
+
+	createdPath, err := SetActiveVersion(binaryPath, binDir, "tool", &emptyAlias)
+	if err != nil {
+		t.Fatalf("SetActiveVersion: %v", err)
+	}
+	if createdPath != filepath.Join(binDir, "tool") {
+		t.Errorf("created path = %q, want binary name path", createdPath)
+	}
+}
+
+func TestGetInstallBinPath(t *testing.T) {
+	custom := filepath.Join(t.TempDir(), "custom-bin")
+	path, err := getInstallBinPath(custom)
+	if err != nil {
+		t.Fatalf("getInstallBinPath custom: %v", err)
+	}
+	if path != custom {
+		t.Errorf("custom path = %q, want %q", path, custom)
+	}
+
+	home := t.TempDir()
+	cache := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", cache)
+	path, err = getInstallBinPath("")
+	if err != nil {
+		t.Fatalf("getInstallBinPath default: %v", err)
+	}
+	var want string
+	if runtime.GOOS == "windows" {
+		want = filepath.Join(cache, "binmate", "bin")
+	} else {
+		want = filepath.Join(home, ".local", "bin")
+	}
+	if path != want {
+		t.Errorf("default path = %q, want %q", path, want)
 	}
 }

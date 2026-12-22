@@ -2,41 +2,28 @@ package update
 
 import (
 	"bytes"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/core/config"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
-func setupTestEnv(t *testing.T) (*repository.Service, *config.Config, func()) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := database.Initialize(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to initialize database: %v", err)
-	}
-
-	dbService := repository.NewService(db)
+func setupTestEnv(t *testing.T) (*repository.Service, *config.Config) {
+	dbService := testutil.NewRepositoryService(t)
 
 	cfg := &config.Config{
 		Version:  1,
 		Binaries: []config.Binary{},
 	}
 
-	cleanup := func() {
-		db.Close()
-	}
-
-	return dbService, cfg, cleanup
+	return dbService, cfg
 }
 
 func TestUpdateCommand_NonExistent(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService
@@ -55,8 +42,7 @@ func TestUpdateCommand_NonExistent(t *testing.T) {
 }
 
 func TestUpdateCommand_MissingBinaryFlag(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService
@@ -75,8 +61,7 @@ func TestUpdateCommand_MissingBinaryFlag(t *testing.T) {
 }
 
 func TestUpdateCommand_Shorthand(t *testing.T) {
-	dbService, cfg, cleanup := setupTestEnv(t)
-	defer cleanup()
+	dbService, cfg := setupTestEnv(t)
 
 	Config = cfg
 	DBService = dbService
@@ -113,5 +98,65 @@ func TestUpdateCommand_Help(t *testing.T) {
 	}
 	if !strings.Contains(output, "-b, --binary") {
 		t.Error("Help output missing binary flag")
+	}
+}
+
+func TestUpdateCommandAllEmpty(t *testing.T) {
+	dbService, cfg := setupTestEnv(t)
+
+	Config = cfg
+	DBService = dbService
+
+	buffer := new(bytes.Buffer)
+	command := NewCommand()
+	command.SetArgs([]string{"--all"})
+	command.SetOut(buffer)
+	command.SetErr(buffer)
+	if err := command.Execute(); err != nil {
+		t.Fatalf("execute update all: %v", err)
+	}
+	if !strings.Contains(buffer.String(), "No binaries to update") {
+		t.Errorf("output = %q, want empty message", buffer.String())
+	}
+}
+
+func TestUpdateCommandAllReportsUnsupportedProvider(t *testing.T) {
+	dbService, cfg := setupTestEnv(t)
+
+	Config = cfg
+	DBService = dbService
+	binary := &database.Binary{
+		UserID:   "local",
+		Name:     "Local",
+		Provider: "local",
+		Format:   "binary",
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatalf("create binary: %v", err)
+	}
+
+	buffer := new(bytes.Buffer)
+	command := NewCommand()
+	command.SetArgs([]string{"--all"})
+	command.SetOut(buffer)
+	command.SetErr(buffer)
+	if err := command.Execute(); err != nil {
+		t.Fatalf("execute update all: %v", err)
+	}
+	for _, value := range []string{
+		"Failed to update Local",
+		"Updated 0/1 binaries",
+	} {
+		if !strings.Contains(buffer.String(), value) {
+			t.Errorf("output is missing %q: %s", value, buffer.String())
+		}
+	}
+}
+
+func TestUpdateCommandSelectionIsMutuallyExclusive(t *testing.T) {
+	command := NewCommand()
+	command.SetArgs([]string{"--binary", "tool", "--all"})
+	if err := command.Execute(); err == nil {
+		t.Fatal("binary and all flags should be mutually exclusive")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"cturner8/binmate/internal/core/config"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
+	"cturner8/binmate/internal/testutil"
 )
 
 // ansiEscape matches ANSI escape sequences so they can be stripped from rendered output.
@@ -259,40 +260,52 @@ func TestRenderVersions_LoadingState(t *testing.T) {
 	}
 }
 
-// TestRenderVersions_WithInstallations tests version list rendering
-// Note: We skip testing the active indicator as it requires a fully initialized dbService
 func TestRenderVersions_WithInstallations(t *testing.T) {
-	m := initialModel(&repository.Service{}, &config.Config{})
-	m.loading = false
-	m.selectedBinary = &database.Binary{
-		ID:           1,
+	service := testutil.NewRepositoryService(t)
+	binary := &database.Binary{
 		UserID:       "go",
 		Name:         "Go",
 		Provider:     "github",
 		ProviderPath: "golang/go",
 		Format:       "tar.gz",
 	}
-	m.installations = []*database.Installation{
-		{
-			ID:            1,
-			BinaryID:      1,
-			Version:       "1.21.0",
-			InstalledPath: "/home/user/.local/share/binmate/installations/go/1.21.0/bin/go",
-			FileSize:      104857600, // 100 MB
-			InstalledAt:   time.Now().Unix(),
-		},
+	if err := service.Binaries.Create(binary); err != nil {
+		t.Fatalf("create binary: %v", err)
 	}
+	installation := &database.Installation{
+		BinaryID:          binary.ID,
+		Version:           "1.21.0",
+		InstalledPath:     "/home/user/.local/share/binmate/installations/go/1.21.0/bin/go",
+		FileSize:          104857600,
+		InstalledAt:       time.Now().Unix(),
+		Checksum:          "checksum",
+		ChecksumAlgorithm: "SHA256",
+	}
+	if err := service.Installations.Create(installation); err != nil {
+		t.Fatalf("create installation: %v", err)
+	}
+	if err := service.Versions.Set(binary.ID, installation.ID, "/home/user/.local/bin/go"); err != nil {
+		t.Fatalf("set active version: %v", err)
+	}
+	inactive := &database.Installation{
+		BinaryID:          binary.ID,
+		Version:           "1.20.0",
+		InstalledPath:     "/home/user/.local/share/binmate/installations/go/1.20.0/bin/go",
+		FileSize:          100000000,
+		InstalledAt:       time.Now().Unix(),
+		Checksum:          "inactive-checksum",
+		ChecksumAlgorithm: "SHA256",
+	}
+	if err := service.Installations.Create(inactive); err != nil {
+		t.Fatalf("create inactive installation: %v", err)
+	}
+
+	m := initialModel(service, &config.Config{})
+	m.loading = false
+	m.selectedBinary = binary
+	m.installations = []*database.Installation{installation, inactive}
 	m.selectedVersionIdx = 0
 	m.width = 80
-
-	// This will call getActiveVersion which may panic with nil dbService,
-	// but we test that the basic structure is there
-	defer func() {
-		if r := recover(); r != nil {
-			// It's ok if it panics due to nil dbService - we're testing rendering not DB access
-			t.Log("Test panicked as expected with nil dbService:", r)
-		}
-	}()
 
 	result := m.renderVersions()
 
@@ -303,13 +316,33 @@ func TestRenderVersions_WithInstallations(t *testing.T) {
 		"Size",
 		"Path",
 		"1.21.0",
-		"MB", // Should show file size in MB
+		"MB",
 	}
 
+	plainResult := stripANSI(result)
 	for _, expected := range expectedStrings {
-		if !strings.Contains(stripANSI(result), expected) {
+		if !strings.Contains(plainResult, expected) {
 			t.Errorf("renderVersions() with installations should contain %q", expected)
 		}
+	}
+
+	var activeRow, inactiveRow string
+	for _, line := range strings.Split(plainResult, "\n") {
+		switch {
+		case strings.Contains(line, "1.21.0"):
+			activeRow = line
+		case strings.Contains(line, "1.20.0"):
+			inactiveRow = line
+		}
+	}
+	if activeRow == "" || inactiveRow == "" {
+		t.Fatalf("rendered version rows not found in:\n%s", plainResult)
+	}
+	if !strings.Contains(activeRow, "✓") {
+		t.Errorf("active row is missing marker: %q", activeRow)
+	}
+	if strings.Contains(inactiveRow, "✓") {
+		t.Errorf("inactive row contains active marker: %q", inactiveRow)
 	}
 }
 
