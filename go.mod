@@ -1,6 +1,6 @@
 module cturner8/binmate
 
-go 1.26.5
+go 1.27.4
 
 require (
 	charm.land/bubbles/v2 v2.2.2
