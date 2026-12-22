@@ -154,6 +154,27 @@ func TestUpdateCheckMessages(t *testing.T) {
 		wantOutput string
 	}{
 		{
+			name: "not installed",
+			message: updateCheckMsg{
+				binaryID:       "tool",
+				currentVersion: "none",
+				latestVersion:  "v2",
+				hasUpdate:      true,
+				neverInstalled: true,
+			},
+			wantOutput: "No version installed",
+		},
+		{
+			name: "no active version",
+			message: updateCheckMsg{
+				binaryID:       "tool",
+				currentVersion: "none",
+				latestVersion:  "v2",
+				hasUpdate:      true,
+			},
+			wantOutput: "No active version",
+		},
+		{
 			name: "update available",
 			message: updateCheckMsg{
 				binaryID:       "tool",

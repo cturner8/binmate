@@ -34,3 +34,6 @@ jobs:
         run: go test -v -race -coverprofile=coverage.out ./...
         env:
           CGO_ENABLED: 1
+
+      - name: Check coverage
+        run: scripts/check-coverage.sh

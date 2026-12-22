@@ -68,6 +68,7 @@ type (
 		latestVersion   string
 		hasUpdate       bool
 		latestInstalled bool // true if latest version is installed but not active
+		neverInstalled  bool
 		err             error
 	}
 
