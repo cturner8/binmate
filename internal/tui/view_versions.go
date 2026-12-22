@@ -11,7 +11,12 @@ import (
 
 // renderVersions renders the versions detail view
 func (m model) renderVersions() string {
-	var b strings.Builder
+	layout := newMouseLayout(m.currentView)
+	m.renderVersionsInto(layout)
+	return layout.String()
+}
+
+func (m model) renderVersionsInto(b *mouseLayout) {
 
 	// Title
 	if m.selectedBinary != nil {
@@ -33,7 +38,7 @@ func (m model) renderVersions() string {
 		b.WriteString(loadingStyle.Render("Loading versions..."))
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
-		return b.String()
+		return
 	}
 
 	// Show empty state
@@ -41,7 +46,7 @@ func (m model) renderVersions() string {
 		b.WriteString(emptyStateStyle.Render("No versions installed"))
 		b.WriteString("\n\n")
 		b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
-		return b.String()
+		return
 	}
 
 	// Show error if any
@@ -72,7 +77,7 @@ func (m model) renderVersions() string {
 	}
 
 	// Account for padding: 2 chars per column (5 columns = 10 total)
-	totalWidth := availableWidth - columnPadding5
+	totalWidth := max(0, availableWidth-columnPadding5)
 
 	// Allocate proportional widths: Active 5%, Version 20%, Installed 20%, Size 15%, Path 40%
 	activeWidth := int(float64(totalWidth) * 0.05)
@@ -132,14 +137,13 @@ func (m model) renderVersions() string {
 			rowStyle.Width(pathWidth).Render(path),
 		}
 
-		b.WriteString(lipgloss.JoinHorizontal(lipgloss.Top, row...))
+		b.WriteClickable(mouseTargetRow, i, lipgloss.JoinHorizontal(lipgloss.Top, row...))
 		b.WriteString("\n")
 	}
 
 	b.WriteString("\n")
 	b.WriteString(helpStyle.Render(getHelpText(m.currentView)))
 
-	return b.String()
 }
 
 // formatBytes converts bytes to human-readable format

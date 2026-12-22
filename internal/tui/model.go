@@ -17,8 +17,9 @@ type model struct {
 	currentView viewState
 
 	// Window dimensions
-	width  int
-	height int
+	width        int
+	height       int
+	scrollOffset int
 
 	// Binaries list view state
 	binaries      []BinaryWithMetadata

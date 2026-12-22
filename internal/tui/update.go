@@ -25,6 +25,42 @@ const (
 )
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.height > 0 {
+		switch msg := msg.(type) {
+		case tea.MouseWheelMsg:
+			switch msg.Button {
+			case tea.MouseWheelUp:
+				m.scroll(-3)
+			case tea.MouseWheelDown:
+				m.scroll(3)
+			}
+			return m, nil
+		case tea.MouseMsg:
+			return m, nil
+		case tea.KeyPressMsg:
+			switch msg.Code {
+			case tea.KeyPgUp:
+				m.scroll(-max(1, m.height-1))
+				return m, nil
+			case tea.KeyPgDown:
+				m.scroll(max(1, m.height-1))
+				return m, nil
+			}
+		}
+	}
+
+	updated, cmd := m.update(msg)
+	next := updated.(model)
+	if next.currentView != m.currentView {
+		next.scrollOffset = 0
+	}
+	if next.height > 0 {
+		next.keepActiveVisible()
+	}
+	return next, cmd
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -261,6 +297,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.successMessage = "Repository starred successfully"
 		}
 		return m, nil
+
+	case mouseActionMsg:
+		return m.updateMouse(msg)
 
 	case tea.KeyMsg:
 		switch m.currentView {

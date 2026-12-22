@@ -3,34 +3,43 @@ package tui
 import tea "charm.land/bubbletea/v2"
 
 func (m model) View() tea.View {
-	var content string
+	layout := m.renderLayout()
+	layout.crop(m.visibleOffset(layout, m.scrollOffset), m.height)
+	v := tea.NewView(layout.String())
+	v.WindowTitle = "binmate"
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	v.OnMouse = layout.OnMouse
+	return v
+}
+
+func (m model) renderLayout() *mouseLayout {
+	layout := newMouseLayout(m.currentView)
 	switch m.currentView {
 	case viewBinariesList:
-		content = m.renderBinariesList()
+		m.renderBinariesListInto(layout)
 	case viewVersions:
-		content = m.renderVersions()
+		m.renderVersionsInto(layout)
 	case viewAddBinaryURL:
-		content = m.renderAddBinaryURL()
+		m.renderAddBinaryURLInto(layout)
 	case viewAddBinaryForm:
-		content = m.renderAddBinaryForm()
+		m.renderAddBinaryFormInto(layout)
 	case viewInstallBinary:
-		content = m.renderInstallBinary()
+		m.renderInstallBinaryInto(layout)
 	case viewImportBinary:
-		content = m.renderImportBinary()
+		m.renderImportBinaryInto(layout)
 	case viewConfiguration:
-		content = m.renderConfiguration()
+		m.renderConfigurationInto(layout)
 	case viewHelp:
-		content = m.renderHelp()
+		m.renderHelpInto(layout)
 	case viewReleaseNotes:
-		content = m.renderReleaseNotes()
+		layout.WriteString(m.renderReleaseNotes())
 	case viewAvailableVersions:
-		content = m.renderAvailableVersions()
+		m.renderAvailableVersionsInto(layout)
 	case viewRepositoryInfo:
-		content = m.renderRepositoryInfo()
+		layout.WriteString(m.renderRepositoryInfo())
 	default:
-		content = "Unknown view"
+		layout.WriteString("Unknown view")
 	}
-	v := tea.NewView(content)
-	v.WindowTitle = "binmate"
-	return v
+	return layout
 }

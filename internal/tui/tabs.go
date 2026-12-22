@@ -36,24 +36,28 @@ var availableTabs = []tabDefinition{
 
 // renderTabs renders the tab bar
 func (m model) renderTabs() string {
+	layout := newMouseLayout(m.currentView)
+	m.renderTabsInto(layout)
+	return layout.String()
+}
+
+func (m model) renderTabsInto(layout *mouseLayout) {
 	// Don't show tabs in add binary or versions views
 	if m.currentView == viewAddBinaryURL || m.currentView == viewAddBinaryForm || m.currentView == viewVersions {
-		return ""
+		return
 	}
 
-	var tabs []string
-	for _, tab := range availableTabs {
+	for i, tab := range availableTabs {
 		var style lipgloss.Style
 		if m.currentView == tab.view {
 			style = activeTabStyle
 		} else {
 			style = inactiveTabStyle
 		}
-		tabs = append(tabs, style.Render(tab.label))
+		layout.WriteClickable(mouseTargetTab, i, style.Render(tab.label))
 	}
 
-	tabBar := lipgloss.JoinHorizontal(lipgloss.Top, tabs...)
-	return tabBar + "\n\n"
+	layout.WriteString("\n\n")
 }
 
 // getTabForKey returns the view state for a given key press
