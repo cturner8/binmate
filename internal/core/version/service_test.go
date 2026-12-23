@@ -784,18 +784,55 @@ func TestAbsolutePathPreservingComponentsWindowsDriveRelativePath(t *testing.T) 
 		t.Fatal(err)
 	}
 	volume := filepath.VolumeName(workingDirectory)
-	if volume == "" {
-		t.Skip("working directory has no drive")
+	if len(volume) != 2 || volume[1] != ':' {
+		t.Skip("working directory is not on a drive")
 	}
-	suffix := "tools" + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "tool.exe"
-	got, err := absolutePathPreservingComponents(volume + suffix)
+	for _, suffix := range []string{"tool.exe", `tools\..\tool.exe`, "."} {
+		t.Run(suffix, func(t *testing.T) {
+			got, err := absolutePathPreservingComponents(volume + suffix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := workingDirectory + string(os.PathSeparator) + suffix
+			if got != want {
+				t.Errorf("absolute path = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestAbsolutePathPreservingComponentsWindowsOtherDrive(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path semantics")
+	}
+	workingDirectory, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := workingDirectory + string(os.PathSeparator) + suffix
-	if got != want {
-		t.Errorf("absolute path = %q, want %q", got, want)
+	for drive := 'A'; drive <= 'Z'; drive++ {
+		volume := string(drive) + ":"
+		if strings.EqualFold(volume, filepath.VolumeName(workingDirectory)) {
+			continue
+		}
+		if _, err := os.Stat(volume + `\`); err != nil {
+			continue
+		}
+		base, err := filepath.Abs(volume + ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		suffix := `folder\..\tool.exe`
+		got, err := absolutePathPreservingComponents(volume + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := base + string(os.PathSeparator) + suffix
+		if got != want {
+			t.Errorf("absolute path = %q, want %q", got, want)
+		}
+		return
 	}
+	t.Skip("no second drive available")
 }
 
 func TestSetActiveVersionRejectsNonEmptyDirectoryAtTarget(t *testing.T) {
