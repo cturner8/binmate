@@ -317,7 +317,9 @@ func (m model) updatePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	case viewAddBinaryForm:
 		m.formInputs[m.focusedField], cmd = m.formInputs[m.focusedField].Update(msg)
 	case viewInstallBinary:
-		m.installVersionInput, cmd = m.installVersionInput.Update(msg)
+		if !m.installingInProgress {
+			m.installVersionInput, cmd = m.installVersionInput.Update(msg)
+		}
 	case viewImportBinary:
 		switch m.importFocusIdx {
 		case 0:

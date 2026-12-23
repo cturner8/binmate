@@ -208,6 +208,8 @@ func TestInstallAndImportTransitions(t *testing.T) {
 	state.currentView = viewInstallBinary
 	state.installBinaryID = "tool"
 	state.installReturnView = viewVersions
+	state.installVersionInput.SetValue("v1.2.3")
+	state.installVersionInput.Focus()
 
 	updated, command := state.updateInstallBinary(tea.KeyPressMsg{Code: tea.KeyEnter})
 	result := updated.(model)
@@ -218,6 +220,11 @@ func TestInstallAndImportTransitions(t *testing.T) {
 	result = updated.(model)
 	if command != nil || !result.installingInProgress {
 		t.Error("in-progress install should ignore text input")
+	}
+	updated, _ = result.Update(tea.PasteMsg{Content: "v9.9.9"})
+	result = updated.(model)
+	if result.installVersionInput.Value() != "v1.2.3" {
+		t.Errorf("in-progress install version after paste = %q, want %q", result.installVersionInput.Value(), "v1.2.3")
 	}
 
 	importState := initialModel(testutil.NewRepositoryService(t), &config.Config{})
