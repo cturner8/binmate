@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -99,6 +100,33 @@ func TestPragmas(t *testing.T) {
 	}
 	if journalMode != "wal" {
 		t.Errorf("Expected journal mode 'wal', got '%s'", journalMode)
+	}
+}
+
+func TestOpenReportsFilesystemFailure(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("not a directory"), 0o644); err != nil {
+		t.Fatalf("write blocker: %v", err)
+	}
+
+	_, err := Open(filepath.Join(blocker, "nested", "database.db"))
+	if err == nil || !strings.Contains(err.Error(), "failed to create database directory") {
+		t.Errorf("open failure = %v", err)
+	}
+}
+
+func TestConfigurePragmasReportsClosedDatabase(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "database.db"))
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+
+	err = db.configurePragmas()
+	if err == nil || !strings.Contains(err.Error(), "failed to execute") {
+		t.Errorf("pragma failure = %v", err)
 	}
 }
 

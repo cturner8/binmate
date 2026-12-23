@@ -9,6 +9,7 @@ on:
       - main.go
       - go.mod
       - go.sum
+      - scripts/check-coverage.sh
 
 jobs:
   test:

@@ -3,6 +3,7 @@ package binary
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -851,5 +852,113 @@ func TestRemoveBinary_MultipleInstallations(t *testing.T) {
 	_, err = dbService.Binaries.GetByUserID(binary.UserID)
 	if err == nil {
 		t.Error("Binary should be deleted from database")
+	}
+}
+
+func TestAddBinaryFromURLReportsRepositoryFailure(t *testing.T) {
+	dbService := setupTestDB(t)
+	if err := dbService.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+
+	_, err := AddBinaryFromURL(
+		"https://github.com/owner/repo/releases/download/v1.0.0/tool_linux_amd64.zip",
+		false,
+		dbService,
+	)
+	if err == nil || !strings.Contains(err.Error(), "failed to check existing binary") {
+		t.Errorf("repository failure = %v", err)
+	}
+}
+
+func TestRemoveBinaryReportsPersistenceFailure(t *testing.T) {
+	dbService := setupTestDB(t)
+	binary := &database.Binary{
+		UserID:       "protected",
+		Name:         "Protected",
+		Provider:     "local",
+		ProviderPath: "/tmp/protected",
+		Format:       "binary",
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatalf("create binary: %v", err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_binary_delete
+BEFORE DELETE ON binaries
+BEGIN
+	SELECT RAISE(FAIL, 'delete blocked');
+END
+`); err != nil {
+		t.Fatalf("create delete trigger: %v", err)
+	}
+
+	err := RemoveBinary(binary.UserID, dbService, false)
+	if err == nil || !strings.Contains(err.Error(), "failed to delete binary") {
+		t.Errorf("delete failure = %v", err)
+	}
+	if _, err := dbService.Binaries.GetByUserID(binary.UserID); err != nil {
+		t.Errorf("binary was deleted despite persistence failure: %v", err)
+	}
+}
+
+func TestImportBinaryRejectsInvalidInputs(t *testing.T) {
+	dbService := setupTestDB(t)
+	sourcePath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(sourcePath, []byte("binary"), 0o755); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+
+	_, err := ImportBinaryWithOptions(sourcePath, "tool", "not-a-github-url", "", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "failed to parse GitHub URL") {
+		t.Errorf("invalid URL error = %v", err)
+	}
+
+	_, err = ImportBinaryWithOptions(t.TempDir(), "directory", "", "", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "path is not a regular file") {
+		t.Errorf("directory input error = %v", err)
+	}
+
+	_, err = ImportBinaryWithOptions(sourcePath, "", "", "", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "binary name cannot be empty") {
+		t.Errorf("empty-name error = %v", err)
+	}
+}
+
+func TestImportBinaryReportsManagedPathFailure(t *testing.T) {
+	dataPath := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(dataPath, []byte("file"), 0o644); err != nil {
+		t.Fatalf("write data path blocker: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Setenv("LOCALAPPDATA", dataPath)
+	} else {
+		t.Setenv("XDG_DATA_HOME", dataPath)
+	}
+
+	sourcePath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(sourcePath, []byte("binary"), 0o755); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	_, err := ImportBinary(sourcePath, "tool", setupTestDB(t))
+	if err == nil || !strings.Contains(err.Error(), "failed to create destination directory") {
+		t.Errorf("managed path failure = %v", err)
+	}
+}
+
+func TestCopyFileWrapsFilesystemErrors(t *testing.T) {
+	copyErr := copyFile(filepath.Join(t.TempDir(), "missing"), filepath.Join(t.TempDir(), "dest"))
+	if copyErr == nil || !strings.Contains(copyErr.Error(), "failed to open source file") {
+		t.Errorf("source error = %v", copyErr)
+	}
+
+	source := filepath.Join(t.TempDir(), "source")
+	if err := os.WriteFile(source, []byte("content"), 0o600); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	destination := filepath.Join(t.TempDir(), "missing-parent", "destination")
+	copyErr = copyFile(source, destination)
+	if copyErr == nil || !strings.Contains(copyErr.Error(), "failed to create destination file") {
+		t.Errorf("destination error = %v", copyErr)
 	}
 }

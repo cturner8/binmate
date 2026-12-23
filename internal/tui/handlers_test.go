@@ -184,11 +184,32 @@ func TestAddBinaryURLAndFormTransitions(t *testing.T) {
 	}
 }
 
+func TestAddBinaryURLAcceptsPastedURL(t *testing.T) {
+	state := initialModel(testutil.NewRepositoryService(t), &config.Config{})
+	updated, _ := state.updateBinariesList(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	state = updated.(model)
+
+	url := "https://github.com/owner/repo/releases/download/v1.2.3/tool_linux_amd64.zip"
+	updated, _ = state.Update(tea.PasteMsg{Content: url})
+	result := updated.(model)
+
+	if result.urlTextInput.Value() != url {
+		t.Errorf("pasted URL = %q, want %q", result.urlTextInput.Value(), url)
+	}
+
+	updated, _ = result.updateAddBinaryURL(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if updated.(model).currentView != viewAddBinaryForm {
+		t.Errorf("view after submitting pasted URL = %v, want %v", updated.(model).currentView, viewAddBinaryForm)
+	}
+}
+
 func TestInstallAndImportTransitions(t *testing.T) {
 	state := initialModel(testutil.NewRepositoryService(t), &config.Config{})
 	state.currentView = viewInstallBinary
 	state.installBinaryID = "tool"
 	state.installReturnView = viewVersions
+	state.installVersionInput.SetValue("v1.2.3")
+	state.installVersionInput.Focus()
 
 	updated, command := state.updateInstallBinary(tea.KeyPressMsg{Code: tea.KeyEnter})
 	result := updated.(model)
@@ -199,6 +220,11 @@ func TestInstallAndImportTransitions(t *testing.T) {
 	result = updated.(model)
 	if command != nil || !result.installingInProgress {
 		t.Error("in-progress install should ignore text input")
+	}
+	updated, _ = result.Update(tea.PasteMsg{Content: "v9.9.9"})
+	result = updated.(model)
+	if result.installVersionInput.Value() != "v1.2.3" {
+		t.Errorf("in-progress install version after paste = %q, want %q", result.installVersionInput.Value(), "v1.2.3")
 	}
 
 	importState := initialModel(testutil.NewRepositoryService(t), &config.Config{})

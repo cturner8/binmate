@@ -2,7 +2,14 @@ package install
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/core/config"
@@ -312,6 +319,137 @@ func TestInstallCommand_RequiresBinaryFlag(t *testing.T) {
 	err := cmd.Execute()
 	if err == nil {
 		t.Error("Command should fail when --binary flag is missing")
+	}
+}
+
+func TestInstallCommand_InstallsAndLogsSuccess(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	data := filepath.Join(root, "data")
+	cache := filepath.Join(root, "cache")
+	for _, path := range []string{home, data, cache} {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatalf("create install environment: %v", err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+
+	installPath := filepath.Join(root, "bin")
+	alias := "tool"
+	binary := &database.Binary{
+		UserID:       "tool",
+		Name:         "tool",
+		Alias:        &alias,
+		Provider:     "github",
+		ProviderPath: "owner/repo",
+		Format:       ".tar.gz",
+		InstallPath:  &installPath,
+		Source:       "manual",
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatalf("create binary: %v", err)
+	}
+
+	archivePath := testutil.NewTarGz(t, testutil.ArchiveEntry{
+		Name: "bin/tool",
+		Body: []byte("#!/bin/sh\necho tool"),
+		Mode: 0o755,
+	})
+	archive, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatalf("read archive: %v", err)
+	}
+	digest := sha256.Sum256(archive)
+	assetName := fmt.Sprintf("tool_%s_%s.tar.gz", runtime.GOOS, runtime.GOARCH)
+	release := []byte(fmt.Sprintf(
+		`{"tag_name":"v2.0.0","assets":[{"id":42,"name":%q,"digest":%q}]}`,
+		assetName,
+		"sha256:"+hex.EncodeToString(digest[:]),
+	))
+	transport := testutil.NewRecordingTransport(
+		testutil.HTTPResponse{
+			Header: http.Header{"Content-Type": []string{"application/json"}},
+			Body:   release,
+		},
+		testutil.HTTPResponse{Body: archive},
+	)
+	testutil.UseDefaultTransport(t, transport)
+
+	DBService = dbService
+	Config = &config.Config{}
+	cmd := NewCommand()
+	cmd.SetArgs([]string{"--binary", "tool", "--version", "v2.0.0"})
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetErr(&output)
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute install command: %v\n%s", err, output.String())
+	}
+	for _, want := range []string{"Installing tool version v2.0.0", "Successfully installed tool version v2.0.0"} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("install output missing %q: %s", want, output.String())
+		}
+	}
+	logs, err := dbService.Logs.GetRecent(1)
+	if err != nil {
+		t.Fatalf("get install log: %v", err)
+	}
+	if len(logs) != 1 || logs[0].OperationStatus != "success" {
+		t.Errorf("install logs = %+v, want one success", logs)
+	}
+}
+
+func TestInstallCommand_LogsFailure(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+	binary := &database.Binary{
+		UserID:   "local",
+		Name:     "local",
+		Provider: "local",
+		Format:   "binary",
+		Source:   "manual",
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatalf("create binary: %v", err)
+	}
+	DBService = dbService
+	Config = &config.Config{}
+
+	cmd := NewCommand()
+	cmd.SetArgs([]string{"--binary", "local"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "installation failed") {
+		t.Errorf("install failure = %v", err)
+	}
+	logs, err := dbService.Logs.GetRecent(1)
+	if err != nil {
+		t.Fatalf("get failure log: %v", err)
+	}
+	if len(logs) != 1 || logs[0].OperationStatus != "failed" ||
+		logs[0].ErrorDetails == nil || *logs[0].ErrorDetails != "installation failed" {
+		t.Errorf("failure log = %+v", logs)
+	}
+}
+
+func TestInstallCommand_LogStartFailure(t *testing.T) {
+	dbService := testutil.NewRepositoryService(t)
+	if err := dbService.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+	DBService = dbService
+	Config = &config.Config{}
+
+	cmd := NewCommand()
+	if err := cmd.ParseFlags([]string{"--binary", "tool"}); err != nil {
+		t.Fatalf("parse flags: %v", err)
+	}
+	err := cmd.RunE(cmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "sync start error") {
+		t.Errorf("log start failure = %v", err)
 	}
 }
 
