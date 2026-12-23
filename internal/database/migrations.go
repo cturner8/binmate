@@ -20,6 +20,8 @@ var migrations = []Migration{
 	},
 }
 
+var openDatabase = Open
+
 // Migrate runs all pending migrations
 func (db *DB) Migrate() error {
 	// Get current schema version
@@ -88,7 +90,7 @@ func (db *DB) runMigration(migration Migration) error {
 
 // Initialize creates the database and runs all migrations
 func Initialize(dbPath string) (*DB, error) {
-	db, err := Open(dbPath)
+	db, err := openDatabase(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
