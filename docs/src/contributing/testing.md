@@ -20,7 +20,7 @@ go test -race -coverprofile=coverage.out ./...
 Check the overall coverage floor and report the key package results:
 
 ```bash
-bash scripts/check-coverage.sh coverage.out 65.0
+bash scripts/check-coverage.sh coverage.out
 ```
 
 ## Test isolation
@@ -40,4 +40,4 @@ filesystem locations.
 Coverage is prioritised by risk rather than by testing trivial helpers. Changes that affect
 providers, downloads, extraction, installation, version switching, configuration, or
 database state should include success and failure cases. The current reporting command uses
-a 65% overall minimum and also displays coverage for the highest-risk packages.
+a 90% overall minimum and also displays coverage for the highest-risk packages.

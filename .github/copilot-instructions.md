@@ -24,7 +24,7 @@ CGO_ENABLED=1 go test -v -race -coverprofile=coverage.out ./...
 scripts/check-coverage.sh coverage.out
 ```
 
-The coverage script defaults to a 70% overall minimum and reruns coverage for the
+The coverage script defaults to a 90% overall minimum and reruns coverage for the
 highest-risk provider, installation, version, and configuration packages. There is no
 separate lint configuration; format changed Go files with `gofmt -w <files>`.
 
