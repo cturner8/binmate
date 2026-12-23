@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 
 	"cturner8/binmate/internal/core/crypto"
 	"cturner8/binmate/internal/database"
@@ -174,49 +175,52 @@ func sameResolvedPath(left string, right string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	leftPath, err = canonicalDirectoryEntry(leftPath)
-	if err != nil {
-		return false, err
+	if leftPath == rightPath {
+		return true, nil
 	}
-	rightPath, err = canonicalDirectoryEntry(rightPath)
-	if err != nil {
-		return false, err
-	}
-	if runtime.GOOS == "windows" {
+	if strings.EqualFold(leftPath, rightPath) &&
+		(runtime.GOOS == "windows" || pathHasCaseInsensitiveDirectory(leftPath)) {
 		return strings.EqualFold(leftPath, rightPath), nil
 	}
-	return leftPath == rightPath, nil
+	return false, nil
 }
 
-func canonicalDirectoryEntry(path string) (string, error) {
-	path = filepath.Clean(path)
-	parent := filepath.Dir(path)
-	if parent == path {
-		return path, nil
+func pathHasCaseInsensitiveDirectory(path string) bool {
+	directory := filepath.Dir(path)
+	for {
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			return false
+		}
+		alternateName := alternateCase(filepath.Base(directory))
+		if alternateName != "" {
+			originalInfo, originalErr := os.Lstat(directory)
+			alternateInfo, alternateErr := os.Lstat(filepath.Join(parent, alternateName))
+			if originalErr == nil && alternateErr == nil &&
+				originalInfo.IsDir() && alternateInfo.IsDir() &&
+				os.SameFile(originalInfo, alternateInfo) {
+				return true
+			}
+		}
+		directory = parent
 	}
+}
 
-	canonicalParent, err := canonicalDirectoryEntry(parent)
-	if err != nil {
-		return "", err
-	}
-	entries, err := os.ReadDir(canonicalParent)
-	if err != nil {
-		return "", err
-	}
-
-	name := filepath.Base(path)
-	for _, entry := range entries {
-		if entry.Name() == name {
-			return filepath.Join(canonicalParent, entry.Name()), nil
+func alternateCase(name string) string {
+	runes := []rune(name)
+	for i, current := range runes {
+		lower := unicode.ToLower(current)
+		upper := unicode.ToUpper(current)
+		switch {
+		case lower != current:
+			runes[i] = lower
+			return string(runes)
+		case upper != current:
+			runes[i] = upper
+			return string(runes)
 		}
 	}
-	for _, entry := range entries {
-		if strings.EqualFold(entry.Name(), name) {
-			return filepath.Join(canonicalParent, entry.Name()), nil
-		}
-	}
-
-	return "", &os.PathError{Op: "lstat", Path: path, Err: os.ErrNotExist}
+	return ""
 }
 
 // GetActiveVersion retrieves the currently active version for a binary

@@ -995,41 +995,6 @@ func TestSameResolvedPathCaseInsensitiveFilesystem(t *testing.T) {
 	}
 }
 
-func TestCanonicalDirectoryEntry(t *testing.T) {
-	root := t.TempDir()
-	mixedDir := filepath.Join(root, "Mixed")
-	if err := os.Mkdir(mixedDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	existing := filepath.Join(mixedDir, "TOOL")
-	if err := os.WriteFile(existing, []byte("binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, path := range []string{
-		existing,
-		filepath.Join(root, "mixed", "tool"),
-	} {
-		canonical, err := canonicalDirectoryEntry(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if canonical != existing {
-			t.Errorf("canonical path = %q, want %q", canonical, existing)
-		}
-	}
-	if _, err := canonicalDirectoryEntry(filepath.Join(root, "missing")); err == nil {
-		t.Fatal("expected missing path to fail canonicalisation")
-	}
-	notDirectory := filepath.Join(root, "file")
-	if err := os.WriteFile(notDirectory, []byte("file"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := canonicalDirectoryEntry(filepath.Join(notDirectory, "child")); err == nil {
-		t.Fatal("expected a directory read failure")
-	}
-}
-
 func TestSwitchVersion_NotFound(t *testing.T) {
 	dbService := setupTestDB(t)
 
@@ -1166,6 +1131,40 @@ func TestSetActiveVersion_NewInstall(t *testing.T) {
 	}
 	if target != binary {
 		t.Errorf("Expected symlink to point to %s, got %s", binary, target)
+	}
+}
+
+func TestSetActiveVersionReactivatesThroughTraversalOnlyAncestor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix directory permissions")
+	}
+	root := t.TempDir()
+	traversalOnly := filepath.Join(root, "versions")
+	if err := os.Mkdir(traversalOnly, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binaryPath := filepath.Join(traversalOnly, "tool")
+	if err := os.WriteFile(binaryPath, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(traversalOnly, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(traversalOnly, 0o755)
+	})
+
+	binDir := t.TempDir()
+	link, err := SetActiveVersion(binaryPath, binDir, "tool", nil)
+	if err != nil {
+		t.Fatalf("initial activation: %v", err)
+	}
+	reactivated, err := SetActiveVersion(binaryPath, binDir, "tool", nil)
+	if err != nil {
+		t.Fatalf("reactivation: %v", err)
+	}
+	if reactivated != link {
+		t.Errorf("reactivated path = %q, want %q", reactivated, link)
 	}
 }
 

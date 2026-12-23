@@ -440,6 +440,40 @@ func TestImportBinaryWithOptions_KeepLocation(t *testing.T) {
 	}
 }
 
+func TestRemoveKeepLocationImportRemovesOriginalSymlink(t *testing.T) {
+	dbService := setupTestDB(t)
+	vendorPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(vendorPath, []byte("vendor binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	importedPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.Symlink(vendorPath, importedPath); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	binary, err := ImportBinaryWithOptions(importedPath, "tool", "", "v1", false, true, dbService)
+	if err != nil {
+		t.Fatalf("ImportBinaryWithOptions: %v", err)
+	}
+	installation, err := dbService.Installations.Get(binary.ID, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installation.InstalledPath != importedPath {
+		t.Fatalf("installed path = %q, want original symlink %q", installation.InstalledPath, importedPath)
+	}
+
+	if err := RemoveBinary(binary.UserID, dbService, true); err != nil {
+		t.Fatalf("RemoveBinary: %v", err)
+	}
+	if _, err := os.Lstat(importedPath); !os.IsNotExist(err) {
+		t.Errorf("imported symlink still exists or cannot be inspected: %v", err)
+	}
+	if content, err := os.ReadFile(vendorPath); err != nil || string(content) != "vendor binary" {
+		t.Errorf("vendor binary = %q, error = %v", content, err)
+	}
+}
+
 func TestImportBinaryWithOptions_GitHubURL(t *testing.T) {
 	dbService := setupTestDB(t)
 

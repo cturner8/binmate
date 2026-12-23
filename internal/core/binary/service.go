@@ -310,7 +310,7 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 	// 10. Create symlink unless importing with keepLocation
 	symlinkPath := ""
 	if keepLocation {
-		installation.InstalledPath, err = v.ResolveInstallationPath(installation.InstalledPath)
+		installation.InstalledPath, err = v.AbsoluteInstallationPath(installation.InstalledPath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve installation path: %w", err)
 		}

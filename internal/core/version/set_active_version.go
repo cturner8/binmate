@@ -77,9 +77,14 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	return targetInstallPath, nil
 }
 
+// AbsoluteInstallationPath returns a stable absolute path without resolving symlinks.
+func AbsoluteInstallationPath(path string) (string, error) {
+	return absolutePathPreservingComponents(path)
+}
+
 // ResolveInstallationPath returns a stable absolute path with symlinks resolved.
 func ResolveInstallationPath(path string) (string, error) {
-	path, err := absolutePathPreservingComponents(path)
+	path, err := AbsoluteInstallationPath(path)
 	if err != nil {
 		return "", err
 	}
