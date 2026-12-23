@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/database"
@@ -550,5 +551,87 @@ func TestLogsRepository_WithNullFields(t *testing.T) {
 
 	if retrieved.UserContext != nil {
 		t.Errorf("Expected UserContext to be nil, got %v", retrieved.UserContext)
+	}
+}
+
+func TestLogsRepositoryReportsClosedDatabaseErrors(t *testing.T) {
+	db := setupTestDB(t)
+	logRepo := NewLogsRepository(db)
+	if err := db.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+
+	operations := []struct {
+		name string
+		run  func() error
+	}{
+		{
+			name: "create",
+			run: func() error {
+				return logRepo.Log(&database.Log{OperationType: "test", OperationStatus: "started"})
+			},
+		},
+		{
+			name: "start",
+			run: func() error {
+				_, err := logRepo.LogStart("test", "", "", "start")
+				return err
+			},
+		},
+		{
+			name: "entity",
+			run: func() error {
+				return logRepo.LogEntity(1, "binary", "tool")
+			},
+		},
+		{
+			name: "success",
+			run: func() error {
+				return logRepo.LogSuccess(1, 10)
+			},
+		},
+		{
+			name: "failure",
+			run: func() error {
+				return logRepo.LogFailure(1, "failed", 10)
+			},
+		},
+		{
+			name: "recent",
+			run: func() error {
+				_, err := logRepo.GetRecent(1)
+				return err
+			},
+		},
+		{
+			name: "by type",
+			run: func() error {
+				_, err := logRepo.GetByType("test", 1)
+				return err
+			},
+		},
+		{
+			name: "failures",
+			run: func() error {
+				_, err := logRepo.GetFailures(1)
+				return err
+			},
+		},
+		{
+			name: "by entity",
+			run: func() error {
+				_, err := logRepo.GetByEntity("binary", "tool", 1)
+				return err
+			},
+		},
+	}
+
+	for _, operation := range operations {
+		t.Run(operation.name, func(t *testing.T) {
+			err := operation.run()
+			if err == nil || !strings.Contains(err.Error(), "failed") {
+				t.Errorf("closed database error = %v", err)
+			}
+		})
 	}
 }

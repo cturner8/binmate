@@ -2,6 +2,7 @@ package database
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -106,5 +107,103 @@ func TestGetCurrentVersion(t *testing.T) {
 	}
 	if version != 1 {
 		t.Errorf("Expected version 1, got %d", version)
+	}
+}
+
+func TestMigrationFailuresAreWrapped(t *testing.T) {
+	t.Run("current version query", func(t *testing.T) {
+		db, err := Open(filepath.Join(t.TempDir(), "database.db"))
+		if err != nil {
+			t.Fatalf("open database: %v", err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatalf("close database: %v", err)
+		}
+
+		err = db.Migrate()
+		if err == nil || !strings.Contains(err.Error(), "failed to get current version") {
+			t.Errorf("migration query failure = %v", err)
+		}
+	})
+
+	t.Run("begin transaction", func(t *testing.T) {
+		db, err := Open(filepath.Join(t.TempDir(), "database.db"))
+		if err != nil {
+			t.Fatalf("open database: %v", err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatalf("close database: %v", err)
+		}
+
+		err = db.runMigration(Migration{SQL: InitialSchema})
+		if err == nil || !strings.Contains(err.Error(), "failed to begin transaction") {
+			t.Errorf("begin failure = %v", err)
+		}
+	})
+
+	t.Run("execute migration", func(t *testing.T) {
+		db, err := Open(filepath.Join(t.TempDir(), "database.db"))
+		if err != nil {
+			t.Fatalf("open database: %v", err)
+		}
+		defer db.Close()
+
+		err = db.runMigration(Migration{SQL: "not valid SQL"})
+		if err == nil || !strings.Contains(err.Error(), "failed to execute migration SQL") {
+			t.Errorf("migration execution failure = %v", err)
+		}
+	})
+
+	t.Run("invalid schema version", func(t *testing.T) {
+		db, err := Open(filepath.Join(t.TempDir(), "database.db"))
+		if err != nil {
+			t.Fatalf("open database: %v", err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`
+CREATE TABLE migrations (version TEXT);
+INSERT INTO migrations (version) VALUES ('invalid');
+`); err != nil {
+			t.Fatalf("create invalid migrations table: %v", err)
+		}
+
+		_, err = db.getCurrentVersion()
+		if err == nil {
+			t.Error("invalid migration version should fail to scan")
+		}
+	})
+}
+
+func TestInitializeClosesDatabaseAfterMigrationFailure(t *testing.T) {
+	originalMigrations := migrations
+	originalOpenDatabase := openDatabase
+	var openedDatabase *DB
+	migrations = []Migration{{
+		Version:     1,
+		Description: "invalid test migration",
+		SQL:         "not valid SQL",
+	}}
+	openDatabase = func(path string) (*DB, error) {
+		db, err := Open(path)
+		openedDatabase = db
+		return db, err
+	}
+	t.Cleanup(func() {
+		migrations = originalMigrations
+		openDatabase = originalOpenDatabase
+	})
+
+	db, err := Initialize(filepath.Join(t.TempDir(), "database.db"))
+	if err == nil || !strings.Contains(err.Error(), "failed to run migrations") {
+		t.Errorf("initialise failure = %v", err)
+	}
+	if db != nil {
+		t.Error("Initialize returned a database after migration failure")
+	}
+	if openedDatabase == nil {
+		t.Fatal("Initialize did not open a database")
+	}
+	if err := openedDatabase.Ping(); err == nil {
+		t.Error("database remained open after migration failure")
 	}
 }
