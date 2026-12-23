@@ -274,6 +274,76 @@ func TestImportBinaryPreservesInPlaceInstallation(t *testing.T) {
 	}
 }
 
+func TestImportBinaryInstallationWriteFailurePreservesActiveLink(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{
+		UserID:      "tool",
+		Name:        "tool",
+		Provider:    "local",
+		Format:      "binary",
+		InstallPath: &installPath,
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	previousPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(previousPath, []byte("version one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := &database.Installation{
+		BinaryID:      binary.ID,
+		Version:       "v1",
+		InstalledPath: previousPath,
+		SourceURL:     "local",
+	}
+	if err := dbService.Installations.Create(previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := version.SwitchVersion(binary.UserID, previous.Version, dbService); err != nil {
+		t.Fatal(err)
+	}
+	activeLink := filepath.Join(installPath, binary.Name)
+
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_installation_insert
+BEFORE INSERT ON installations
+WHEN NEW.version = 'v2'
+BEGIN
+	SELECT RAISE(FAIL, 'installation insert blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("version two"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v2", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "failed to save installation") {
+		t.Fatalf("import error = %v, want persistence failure", err)
+	}
+	target, err := os.Readlink(activeLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != previousPath {
+		t.Errorf("active link = %q, want %q", target, previousPath)
+	}
+	active, err := dbService.Versions.Get(binary.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.InstallationID != previous.ID {
+		t.Errorf("active installation = %d, want %d", active.InstallationID, previous.ID)
+	}
+}
+
 func TestImportBinary_NonExistentFile(t *testing.T) {
 	dbService := setupTestDB(t)
 

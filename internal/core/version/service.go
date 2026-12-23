@@ -44,6 +44,12 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 
 // SetActiveInstallation validates and activates an installation without updating its version record.
 func SetActiveInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, error) {
+	resolvedPath, err := ResolveInstallationPath(installation.InstalledPath)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve version path: %w", err)
+	}
+	installation.InstalledPath = resolvedPath
+
 	if installation.Checksum != "" {
 		if installation.ChecksumAlgorithm == "" {
 			return "", fmt.Errorf("failed to verify version %s: checksum algorithm is missing", installation.Version)
@@ -79,10 +85,11 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 			return "", fmt.Errorf("unable to inspect install path: %w", targetErr)
 		}
 		if targetInfo.Mode().IsRegular() {
-			selectedAtDestination, compareErr := sameResolvedPath(targetInstallPath, installation.InstalledPath)
-			if compareErr != nil {
-				return "", fmt.Errorf("unable to compare selected version: %w", compareErr)
+			selectedInfo, statErr := os.Stat(installation.InstalledPath)
+			if statErr != nil {
+				return "", fmt.Errorf("unable to inspect selected version: %w", statErr)
 			}
+			selectedAtDestination := os.SameFile(targetInfo, selectedInfo)
 			if !selectedAtDestination {
 				installations, listErr := dbService.Installations.ListByBinary(binary.ID)
 				if listErr != nil {
@@ -122,6 +129,34 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 	return symlinkPath, nil
 }
 
+// CreateAndActivateInstallation persists an installation before it can change the active executable.
+func CreateAndActivateInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, error) {
+	resolvedPath, err := ResolveInstallationPath(installation.InstalledPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve installation path: %w", err)
+	}
+	installation.InstalledPath = resolvedPath
+
+	if err := dbService.Installations.Create(installation); err != nil {
+		return "", fmt.Errorf("failed to save installation: %w", err)
+	}
+
+	symlinkPath, err := SetActiveInstallation(binary, installation, dbService)
+	if err == nil {
+		return symlinkPath, nil
+	}
+
+	activationErr := fmt.Errorf("failed to activate installation: %w", err)
+	if rollbackErr := dbService.Installations.Delete(installation.ID); rollbackErr != nil {
+		return "", errors.Join(
+			activationErr,
+			fmt.Errorf("failed to remove unactivated installation: %w", rollbackErr),
+		)
+	}
+
+	return "", activationErr
+}
+
 func sameResolvedPath(left string, right string) (bool, error) {
 	leftPath, err := absolutePathPreservingComponents(left)
 	if err != nil {
@@ -139,10 +174,49 @@ func sameResolvedPath(left string, right string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	leftPath, err = canonicalDirectoryEntry(leftPath)
+	if err != nil {
+		return false, err
+	}
+	rightPath, err = canonicalDirectoryEntry(rightPath)
+	if err != nil {
+		return false, err
+	}
 	if runtime.GOOS == "windows" {
 		return strings.EqualFold(leftPath, rightPath), nil
 	}
 	return leftPath == rightPath, nil
+}
+
+func canonicalDirectoryEntry(path string) (string, error) {
+	path = filepath.Clean(path)
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path, nil
+	}
+
+	canonicalParent, err := canonicalDirectoryEntry(parent)
+	if err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(canonicalParent)
+	if err != nil {
+		return "", err
+	}
+
+	name := filepath.Base(path)
+	for _, entry := range entries {
+		if entry.Name() == name {
+			return filepath.Join(canonicalParent, entry.Name()), nil
+		}
+	}
+	for _, entry := range entries {
+		if strings.EqualFold(entry.Name(), name) {
+			return filepath.Join(canonicalParent, entry.Name()), nil
+		}
+	}
+
+	return "", &os.PathError{Op: "lstat", Path: path, Err: os.ErrNotExist}
 }
 
 // GetActiveVersion retrieves the currently active version for a binary

@@ -29,7 +29,7 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 
 	targetInstallPath := filepath.Join(installPath, symlinkName)
 
-	versionPath, err = absolutePathPreservingComponents(versionPath)
+	versionPath, err = ResolveInstallationPath(versionPath)
 	if err != nil {
 		return "", fmt.Errorf("unable to resolve version path: %w", err)
 	}
@@ -49,9 +49,11 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 			if info.Mode()&os.ModeSymlink != 0 {
 				return targetInstallPath, nil
 			}
-			resolvedVersionPath, versionErr := filepath.EvalSymlinks(versionPath)
-			resolvedTargetPath, targetErr := filepath.EvalSymlinks(targetInstallPath)
-			if versionErr == nil && targetErr == nil && resolvedVersionPath == resolvedTargetPath {
+			samePath, pathErr := sameResolvedPath(versionPath, targetInstallPath)
+			if pathErr != nil {
+				return "", fmt.Errorf("unable to compare version and install paths: %w", pathErr)
+			}
+			if samePath {
 				return "", nil
 			}
 			return targetInstallPath, nil
@@ -71,6 +73,15 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	}
 
 	return targetInstallPath, nil
+}
+
+// ResolveInstallationPath returns a stable absolute path with symlinks resolved.
+func ResolveInstallationPath(path string) (string, error) {
+	path, err := absolutePathPreservingComponents(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(path)
 }
 
 func absolutePathPreservingComponents(path string) (string, error) {

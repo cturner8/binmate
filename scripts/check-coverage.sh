@@ -3,7 +3,7 @@
 set -euo pipefail
 
 profile="${1:-coverage.out}"
-minimum="${2:-85.0}"
+minimum="${2:-90.0}"
 
 if [[ ! "$minimum" =~ ^([0-9]+([.][0-9]+)?|[.][0-9]+)$ ]]; then
   echo "coverage minimum must be a number between 0 and 100: $minimum" >&2
