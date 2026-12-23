@@ -278,6 +278,56 @@ func TestSwitchVersionDoesNotOverwriteAnotherInPlaceInstallation(t *testing.T) {
 	}
 }
 
+func TestSwitchVersionAllowsSelectedSharedPath(t *testing.T) {
+	dbService := setupTestDB(t)
+	binary := createTestBinary(t, dbService)
+	installPath := t.TempDir()
+	binary.InstallPath = &installPath
+	if err := dbService.Binaries.Update(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	sharedPath := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(sharedPath, []byte("shared version"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	checksum, err := crypto.ComputeSHA256(sharedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"v1", "v2"} {
+		installation := &database.Installation{
+			BinaryID:          binary.ID,
+			Version:           version,
+			InstalledPath:     sharedPath,
+			SourceURL:         "local",
+			Checksum:          checksum,
+			ChecksumAlgorithm: "SHA256",
+		}
+		if err := dbService.Installations.Create(installation); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := SwitchVersion(binary.UserID, "v2", dbService); err != nil {
+		t.Fatalf("SwitchVersion selected shared path: %v", err)
+	}
+	active, err := dbService.Versions.Get(binary.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := dbService.Installations.Get(binary.ID, "v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.InstallationID != selected.ID {
+		t.Errorf("active installation = %d, want %d", active.InstallationID, selected.ID)
+	}
+	if info, err := os.Lstat(sharedPath); err != nil || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("shared path is not a regular file: info=%v, error=%v", info, err)
+	}
+}
+
 func TestSwitchVersionRejectsInstallationWhoseContentChanged(t *testing.T) {
 	dbService := setupTestDB(t)
 	binary := createTestBinary(t, dbService)
@@ -703,6 +753,25 @@ func TestSetActiveVersionRelativeSource(t *testing.T) {
 	}
 	if content, err := os.ReadFile(link); err != nil || string(content) != "binary" {
 		t.Fatalf("binary content = %q, error = %v", content, err)
+	}
+}
+
+func TestAbsolutePathPreservingComponentsWindowsRootedPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path semantics")
+	}
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootedPath := string(os.PathSeparator) + "tools" + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "tool.exe"
+	got, err := absolutePathPreservingComponents(rootedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.VolumeName(workingDirectory) + rootedPath
+	if got != want {
+		t.Errorf("absolute path = %q, want %q", got, want)
 	}
 }
 

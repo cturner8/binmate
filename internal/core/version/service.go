@@ -61,23 +61,26 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 			return fmt.Errorf("unable to inspect install path: %w", targetErr)
 		}
 		if targetInfo.Mode().IsRegular() {
-			installations, listErr := dbService.Installations.ListByBinary(binary.ID)
-			if listErr != nil {
-				return fmt.Errorf("failed to list installed versions: %w", listErr)
-			}
-			for _, other := range installations {
-				if other.ID == installation.ID {
-					continue
+			selectedInfo, statErr := os.Stat(installation.InstalledPath)
+			if statErr != nil || !os.SameFile(targetInfo, selectedInfo) {
+				installations, listErr := dbService.Installations.ListByBinary(binary.ID)
+				if listErr != nil {
+					return fmt.Errorf("failed to list installed versions: %w", listErr)
 				}
-				otherInfo, statErr := os.Stat(other.InstalledPath)
-				if statErr != nil {
-					if errors.Is(statErr, os.ErrNotExist) {
+				for _, other := range installations {
+					if other.ID == installation.ID {
 						continue
 					}
-					return fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
-				}
-				if otherInfo.Mode().IsRegular() && os.SameFile(targetInfo, otherInfo) {
-					return fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", version, other.Version)
+					otherInfo, statErr := os.Stat(other.InstalledPath)
+					if statErr != nil {
+						if errors.Is(statErr, os.ErrNotExist) {
+							continue
+						}
+						return fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
+					}
+					if otherInfo.Mode().IsRegular() && os.SameFile(targetInfo, otherInfo) {
+						return fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", version, other.Version)
+					}
 				}
 			}
 		}

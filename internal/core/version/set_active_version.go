@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 func SetActiveVersion(versionPath string, initialInstallPath string, binaryName string, alias *string) (string, error) {
@@ -75,6 +76,14 @@ func absolutePathPreservingComponents(path string) (string, error) {
 	workingDirectory, err := os.Getwd()
 	if err != nil {
 		return "", err
+	}
+
+	if runtime.GOOS == "windows" && len(path) > 0 && os.IsPathSeparator(path[0]) {
+		volumeName := filepath.VolumeName(workingDirectory)
+		if volumeName == "" {
+			return "", fmt.Errorf("working directory has no volume")
+		}
+		return volumeName + path, nil
 	}
 
 	return workingDirectory + string(os.PathSeparator) + path, nil
