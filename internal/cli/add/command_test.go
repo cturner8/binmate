@@ -80,6 +80,87 @@ func TestAddCommand_URLShorthand(t *testing.T) {
 	}
 }
 
+func TestAddCommand_PositionalURL(t *testing.T) {
+	dbService, cfg := setupTestEnv(t)
+	Config = cfg
+	DBService = dbService
+
+	cmd := NewCommand()
+	cmd.SetArgs([]string{
+		"https://github.com/owner/repo/releases/download/v1.2.3/tool_linux_amd64.zip",
+		"--authenticated",
+	})
+	buf := new(bytes.Buffer)
+	cmd.SetOut(buf)
+	cmd.SetErr(buf)
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute add command: %v", err)
+	}
+	if !strings.Contains(buf.String(), "Binary tool added successfully") {
+		t.Errorf("output = %q, want positional URL success", buf.String())
+	}
+	binary, err := dbService.Binaries.GetByUserID("tool")
+	if err != nil {
+		t.Fatalf("get added binary: %v", err)
+	}
+	if !binary.Authenticated {
+		t.Error("authenticated flag was not persisted")
+	}
+}
+
+func TestAddCommand_ConfigBinary(t *testing.T) {
+	dbService, cfg := setupTestEnv(t)
+	Config = cfg
+	DBService = dbService
+
+	cmd := NewCommand()
+	cmd.SetArgs([]string{"testbin"})
+	buf := new(bytes.Buffer)
+	cmd.SetOut(buf)
+	cmd.SetErr(buf)
+
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute add from config: %v", err)
+	}
+	if !strings.Contains(buf.String(), "Binary testbin added from config") {
+		t.Errorf("output = %q, want config success", buf.String())
+	}
+	binary, err := dbService.Binaries.GetByUserID("testbin")
+	if err != nil {
+		t.Fatalf("get config binary: %v", err)
+	}
+	if binary.Source != "config" {
+		t.Errorf("binary source = %q, want config", binary.Source)
+	}
+}
+
+func TestAddCommand_ConfigBinaryNotFound(t *testing.T) {
+	dbService, cfg := setupTestEnv(t)
+	Config = cfg
+	DBService = dbService
+
+	cmd := NewCommand()
+	cmd.SetArgs([]string{"missing"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "failed to add binary from config") {
+		t.Errorf("missing config binary error = %v", err)
+	}
+}
+
+func TestAddCommand_PositionalInvalidURL(t *testing.T) {
+	dbService, cfg := setupTestEnv(t)
+	Config = cfg
+	DBService = dbService
+
+	cmd := NewCommand()
+	cmd.SetArgs([]string{"https://example.com/tool.zip"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "failed to add binary from URL") {
+		t.Errorf("invalid positional URL error = %v", err)
+	}
+}
+
 func TestAddCommand_InvalidURL(t *testing.T) {
 	dbService, cfg := setupTestEnv(t)
 
