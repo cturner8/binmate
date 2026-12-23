@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"cturner8/binmate/internal/core/crypto"
@@ -78,8 +79,11 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 			return "", fmt.Errorf("unable to inspect install path: %w", targetErr)
 		}
 		if targetInfo.Mode().IsRegular() {
-			selectedInfo, statErr := os.Stat(installation.InstalledPath)
-			if statErr != nil || !os.SameFile(targetInfo, selectedInfo) {
+			selectedAtDestination, compareErr := sameResolvedPath(targetInstallPath, installation.InstalledPath)
+			if compareErr != nil {
+				return "", fmt.Errorf("unable to compare selected version: %w", compareErr)
+			}
+			if !selectedAtDestination {
 				installations, listErr := dbService.Installations.ListByBinary(binary.ID)
 				if listErr != nil {
 					return "", fmt.Errorf("failed to list installed versions: %w", listErr)
@@ -95,8 +99,14 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 						}
 						return "", fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
 					}
-					if otherInfo.Mode().IsRegular() && os.SameFile(targetInfo, otherInfo) {
-						return "", fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
+					if otherInfo.Mode().IsRegular() {
+						samePath, compareErr := sameResolvedPath(targetInstallPath, other.InstalledPath)
+						if compareErr != nil {
+							return "", fmt.Errorf("unable to compare installed version %s: %w", other.Version, compareErr)
+						}
+						if samePath {
+							return "", fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
+						}
 					}
 				}
 			}
@@ -110,6 +120,29 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 	}
 
 	return symlinkPath, nil
+}
+
+func sameResolvedPath(left string, right string) (bool, error) {
+	leftPath, err := absolutePathPreservingComponents(left)
+	if err != nil {
+		return false, err
+	}
+	rightPath, err := absolutePathPreservingComponents(right)
+	if err != nil {
+		return false, err
+	}
+	leftPath, err = filepath.EvalSymlinks(leftPath)
+	if err != nil {
+		return false, err
+	}
+	rightPath, err = filepath.EvalSymlinks(rightPath)
+	if err != nil {
+		return false, err
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(leftPath, rightPath), nil
+	}
+	return leftPath == rightPath, nil
 }
 
 // GetActiveVersion retrieves the currently active version for a binary
