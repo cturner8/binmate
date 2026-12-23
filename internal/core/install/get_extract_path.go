@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"cturner8/binmate/internal/core/managedpath"
 )
 
 func getExtractPath(binaryId string, version string) (string, error) {
@@ -13,8 +15,8 @@ func getExtractPath(binaryId string, version string) (string, error) {
 		return "", fmt.Errorf("unable to locate asset extract dir: %w", err)
 	}
 
-	destDir := filepath.Join(baseDir, "binmate", "versions", binaryId, version)
-	return destDir, nil
+	managedRoot := filepath.Join(baseDir, "binmate", "versions")
+	return managedpath.VersionDirectory(managedRoot, binaryId, version)
 }
 
 func getLocalDataDir() (string, error) {

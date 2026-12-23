@@ -1243,8 +1243,42 @@ func TestImportBinaryReportsManagedPathFailure(t *testing.T) {
 		t.Fatalf("write source: %v", err)
 	}
 	_, err := ImportBinary(sourcePath, "tool", setupTestDB(t))
-	if err == nil || !strings.Contains(err.Error(), "failed to create destination directory") {
+	if err == nil || !strings.Contains(err.Error(), "failed to determine managed path") {
 		t.Errorf("managed path failure = %v", err)
+	}
+}
+
+func TestImportBinaryRejectsUnsafeManagedComponents(t *testing.T) {
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(dataHome, "outside")
+	if err := os.Mkdir(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(outside, "keep")
+	if err := os.WriteFile(marker, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name    string
+		version string
+	}{
+		{name: "tool", version: "../../outside"},
+		{name: "../tool", version: "v1"},
+	} {
+		_, err := ImportBinaryWithOptions(source, test.name, "", test.version, false, false, setupTestDB(t))
+		if err == nil || !strings.Contains(err.Error(), "invalid path component") {
+			t.Errorf("import error for name %q version %q = %v", test.name, test.version, err)
+		}
+	}
+	if content, err := os.ReadFile(marker); err != nil || string(content) != "keep" {
+		t.Fatalf("outside marker = %q, error = %v", content, err)
 	}
 }
 

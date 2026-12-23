@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"cturner8/binmate/internal/core/crypto"
+	"cturner8/binmate/internal/core/managedpath"
 	urlPkg "cturner8/binmate/internal/core/url"
 	v "cturner8/binmate/internal/core/version"
 	"cturner8/binmate/internal/database"
@@ -255,6 +256,9 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 		installedPath = path
 		log.Printf("Using original location: %s", installedPath)
 	} else {
+		if _, err := managedpath.Component(name); err != nil {
+			return nil, fmt.Errorf("invalid binary name: %w", err)
+		}
 		// Copy to managed location
 		destDir, err := getManagedPath(binaryID, version)
 		if err != nil {
@@ -372,8 +376,8 @@ func getManagedPath(binaryID string, version string) (string, error) {
 		return "", fmt.Errorf("unable to locate data directory: %w", err)
 	}
 
-	destDir := filepath.Join(baseDir, "binmate", "versions", binaryID, version)
-	return destDir, nil
+	managedRoot := filepath.Join(baseDir, "binmate", "versions")
+	return managedpath.VersionDirectory(managedRoot, binaryID, version)
 }
 
 // getLocalDataDir returns the local data directory

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cturner8/binmate/internal/core/crypto"
+	"cturner8/binmate/internal/core/managedpath"
 	v "cturner8/binmate/internal/core/version"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
@@ -41,6 +42,9 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 
 	if binaryConfig.Provider != "github" {
 		return nil, fmt.Errorf("only github provider is currently supported")
+	}
+	if _, err := managedpath.Component(binaryConfig.Name); err != nil {
+		return nil, fmt.Errorf("invalid binary name: %w", err)
 	}
 
 	// Create HTTP client for this binary (authenticated if required)
