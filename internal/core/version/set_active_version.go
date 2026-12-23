@@ -46,17 +46,19 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	if err == nil {
 		targetInfo, statErr := os.Stat(targetInstallPath)
 		if statErr == nil && os.SameFile(versionInfo, targetInfo) {
-			if info.Mode()&os.ModeSymlink != 0 {
-				return targetInstallPath, nil
-			}
 			samePath, pathErr := sameResolvedPath(versionPath, targetInstallPath)
 			if pathErr != nil {
 				return "", fmt.Errorf("unable to compare version and install paths: %w", pathErr)
 			}
 			if samePath {
+				if info.Mode()&os.ModeSymlink != 0 {
+					return targetInstallPath, nil
+				}
 				return "", nil
 			}
-			return targetInstallPath, nil
+			if info.Mode()&os.ModeSymlink == 0 {
+				return targetInstallPath, nil
+			}
 		}
 		// File exists, remove it
 		if err := os.Remove(targetInstallPath); err != nil {
