@@ -1610,6 +1610,42 @@ func TestSetActiveVersionReplacesExistingFile(t *testing.T) {
 	}
 }
 
+func TestSetActiveVersionRejectsEscapingDestinationName(t *testing.T) {
+	root := t.TempDir()
+	installPath := filepath.Join(root, "bin")
+	if err := os.Mkdir(installPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(root, "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "source")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name  string
+		alias *string
+	}{
+		{name: "../victim"},
+		{name: "tool", alias: stringPointer("../victim")},
+	} {
+		_, err := SetActiveVersion(source, installPath, test.name, test.alias)
+		if err == nil || !strings.Contains(err.Error(), "invalid active binary name") {
+			t.Errorf("SetActiveVersion error = %v", err)
+		}
+	}
+	if content, err := os.ReadFile(victim); err != nil || string(content) != "keep" {
+		t.Fatalf("victim = %q, error = %v", content, err)
+	}
+}
+
+func stringPointer(value string) *string {
+	return &value
+}
+
 func TestSetActiveVersionKeepsExistingBinaryAtDestination(t *testing.T) {
 	binDir := t.TempDir()
 	binaryPath := filepath.Join(binDir, "tool")

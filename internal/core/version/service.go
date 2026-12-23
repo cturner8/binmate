@@ -113,9 +113,9 @@ func prepareActiveInstallation(binary *database.Binary, installation *database.I
 	if err != nil {
 		return "", nil, fmt.Errorf("unable to resolve install path: %w", err)
 	}
-	symlinkName := binary.Name
-	if binary.Alias != nil && *binary.Alias != "" {
-		symlinkName = *binary.Alias
+	symlinkName, err := activeBinaryName(binary.Name, binary.Alias)
+	if err != nil {
+		return "", nil, err
 	}
 	targetInstallPath := filepath.Join(installPath, symlinkName)
 	targetInfo, targetErr := os.Lstat(targetInstallPath)

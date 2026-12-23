@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"cturner8/binmate/internal/core/managedpath"
 )
 
 func SetActiveVersion(versionPath string, initialInstallPath string, binaryName string, alias *string) (string, error) {
@@ -26,9 +28,9 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	}
 
 	// Use alias if provided, otherwise use binary name
-	symlinkName := binaryName
-	if alias != nil && *alias != "" {
-		symlinkName = *alias
+	symlinkName, err := activeBinaryName(binaryName, alias)
+	if err != nil {
+		return "", err
 	}
 
 	targetInstallPath := filepath.Join(installPath, symlinkName)
@@ -85,6 +87,18 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	}
 
 	return targetInstallPath, nil
+}
+
+func activeBinaryName(binaryName string, alias *string) (string, error) {
+	name := binaryName
+	if alias != nil && *alias != "" {
+		name = *alias
+	}
+	name, err := managedpath.Component(name)
+	if err != nil {
+		return "", fmt.Errorf("invalid active binary name: %w", err)
+	}
+	return name, nil
 }
 
 // AbsoluteInstallationPath returns a stable absolute path without resolving symlinks.
