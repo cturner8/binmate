@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 func SetActiveVersion(versionPath string, initialInstallPath string, binaryName string, alias *string) (string, error) {
@@ -28,9 +29,37 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 
 	targetInstallPath := filepath.Join(installPath, symlinkName)
 
+	versionPath, err = ResolveInstallationPath(versionPath)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve version path: %w", err)
+	}
+	versionInfo, err := os.Stat(versionPath)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve version path: %w", err)
+	}
+	if !versionInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("version path is not a regular file: %s", versionPath)
+	}
+
 	// Remove existing symlink/file if present
-	_, err = os.Lstat(targetInstallPath)
+	info, err := os.Lstat(targetInstallPath)
 	if err == nil {
+		targetInfo, statErr := os.Stat(targetInstallPath)
+		if statErr == nil && os.SameFile(versionInfo, targetInfo) {
+			samePath, pathErr := sameResolvedPath(versionPath, targetInstallPath)
+			if pathErr != nil {
+				return "", fmt.Errorf("unable to compare version and install paths: %w", pathErr)
+			}
+			if samePath {
+				if info.Mode()&os.ModeSymlink != 0 {
+					return targetInstallPath, nil
+				}
+				return "", nil
+			}
+			if info.Mode()&os.ModeSymlink == 0 {
+				return targetInstallPath, nil
+			}
+		}
 		// File exists, remove it
 		if err := os.Remove(targetInstallPath); err != nil {
 			return "", fmt.Errorf("unable to remove existing symlink: %w", err)
@@ -46,4 +75,44 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	}
 
 	return targetInstallPath, nil
+}
+
+// ResolveInstallationPath returns a stable absolute path with symlinks resolved.
+func ResolveInstallationPath(path string) (string, error) {
+	path, err := absolutePathPreservingComponents(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+func absolutePathPreservingComponents(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+
+	if runtime.GOOS == "windows" && len(path) > 0 && os.IsPathSeparator(path[0]) {
+		volumeName := filepath.VolumeName(workingDirectory)
+		if volumeName == "" {
+			return "", fmt.Errorf("working directory has no volume")
+		}
+		return volumeName + path, nil
+	}
+
+	if runtime.GOOS == "windows" {
+		if volumeName := filepath.VolumeName(path); volumeName != "" {
+			driveDirectory, err := filepath.Abs(volumeName + ".")
+			if err != nil {
+				return "", err
+			}
+			return driveDirectory + string(os.PathSeparator) + path[len(volumeName):], nil
+		}
+	}
+
+	return workingDirectory + string(os.PathSeparator) + path, nil
 }

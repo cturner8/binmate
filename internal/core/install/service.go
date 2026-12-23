@@ -72,21 +72,8 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 		log.Printf("Version %s already installed", resolvedVersion)
 
 		// Even if already installed, ensure it's set as active version
-		// Handle optional InstallPath
-		customInstallPath := ""
-		if binaryConfig.InstallPath != nil {
-			customInstallPath = *binaryConfig.InstallPath
-		}
-
-		// Set as active version (create/update symlink)
-		symlinkPath, err := v.SetActiveVersion(existingInstallation.InstalledPath, customInstallPath, binaryConfig.Name, nil)
-		if err != nil {
-			return nil, fmt.Errorf("failed to set active version: %w", err)
-		}
-
-		// Update active version in database
-		if err := dbService.Versions.Set(binaryConfig.ID, existingInstallation.ID, symlinkPath); err != nil {
-			return nil, fmt.Errorf("failed to save version: %w", err)
+		if err := v.SwitchVersion(binaryID, resolvedVersion, dbService); err != nil {
+			return nil, fmt.Errorf("failed to activate existing version: %w", err)
 		}
 
 		return &InstallBinaryResult{
@@ -118,18 +105,6 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 		return nil, fmt.Errorf("failed to get file info: %w", err)
 	}
 
-	// Handle optional InstallPath
-	customInstallPath := ""
-	if binaryConfig.InstallPath != nil {
-		customInstallPath = *binaryConfig.InstallPath
-	}
-
-	// Set active version (create symlink)
-	symlinkPath, err := v.SetActiveVersion(destPath, customInstallPath, binaryConfig.Name, binaryConfig.Alias)
-	if err != nil {
-		return nil, fmt.Errorf("failed to set active version: %w", err)
-	}
-
 	// Create installation record
 	installation := &database.Installation{
 		Version:           resolvedVersion,
@@ -142,8 +117,10 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 		FileSize:          fileInfo.Size(),
 	}
 
-	if err := dbService.Installations.Create(installation); err != nil {
-		return nil, fmt.Errorf("failed to save installation: %w", err)
+	// Persist the installation before changing the active executable.
+	symlinkPath, err := v.CreateAndActivateInstallation(binaryConfig, installation, dbService)
+	if err != nil {
+		return nil, err
 	}
 
 	// Update active version

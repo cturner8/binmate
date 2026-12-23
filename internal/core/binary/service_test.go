@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"cturner8/binmate/internal/core/version"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
 	"cturner8/binmate/internal/testutil"
@@ -230,6 +231,116 @@ func TestImportBinary(t *testing.T) {
 
 	if version.SymlinkPath == "" {
 		t.Error("Expected symlink path to be set")
+	}
+}
+
+func TestImportBinaryPreservesInPlaceInstallation(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{UserID: "tool", Name: "tool", Provider: "local", Format: "binary", InstallPath: &installPath}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	inPlacePath := filepath.Join(installPath, "tool")
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(inPlacePath, []byte("version one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("version two"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inPlace := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: inPlacePath}
+	if err := dbService.Installations.Create(inPlace); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbService.Versions.Set(binary.ID, inPlace.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportBinaryWithOptions(source, "tool", "", "v2", false, false, dbService); err == nil || !strings.Contains(err.Error(), "overwrite in-place") {
+		t.Fatalf("import error = %v", err)
+	}
+	if content, err := os.ReadFile(inPlacePath); err != nil || string(content) != "version one" {
+		t.Fatalf("in-place content = %q, error = %v", content, err)
+	}
+	active, err := dbService.Versions.Get(binary.ID)
+	if err != nil || active.InstallationID != inPlace.ID {
+		t.Fatalf("active version = %+v, error = %v", active, err)
+	}
+	if _, err := dbService.Installations.Get(binary.ID, "v2"); err != database.ErrNotFound {
+		t.Fatalf("new installation error = %v", err)
+	}
+}
+
+func TestImportBinaryInstallationWriteFailurePreservesActiveLink(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{
+		UserID:      "tool",
+		Name:        "tool",
+		Provider:    "local",
+		Format:      "binary",
+		InstallPath: &installPath,
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	previousPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(previousPath, []byte("version one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := &database.Installation{
+		BinaryID:      binary.ID,
+		Version:       "v1",
+		InstalledPath: previousPath,
+		SourceURL:     "local",
+	}
+	if err := dbService.Installations.Create(previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := version.SwitchVersion(binary.UserID, previous.Version, dbService); err != nil {
+		t.Fatal(err)
+	}
+	activeLink := filepath.Join(installPath, binary.Name)
+
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_installation_insert
+BEFORE INSERT ON installations
+WHEN NEW.version = 'v2'
+BEGIN
+	SELECT RAISE(FAIL, 'installation insert blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("version two"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v2", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "failed to save installation") {
+		t.Fatalf("import error = %v, want persistence failure", err)
+	}
+	target, err := os.Readlink(activeLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != previousPath {
+		t.Errorf("active link = %q, want %q", target, previousPath)
+	}
+	active, err := dbService.Versions.Get(binary.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.InstallationID != previous.ID {
+		t.Errorf("active installation = %d, want %d", active.InstallationID, previous.ID)
 	}
 }
 
@@ -530,6 +641,42 @@ func TestRemoveBinary_WithFiles(t *testing.T) {
 	_, err = dbService.Binaries.GetByUserID(binary.UserID)
 	if err == nil {
 		t.Error("Binary should be deleted from database")
+	}
+}
+
+func TestRemoveBinaryWithHardLinkedDestination(t *testing.T) {
+	dbService := setupTestDB(t)
+	installPath := t.TempDir()
+	binary := &database.Binary{UserID: "tool", Name: "tool", Provider: "local", Format: "binary", InstallPath: &installPath}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(installPath, binary.Name)
+	if err := os.Link(source, destination); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	installation := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: source}
+	if err := dbService.Installations.Create(installation); err != nil {
+		t.Fatal(err)
+	}
+	if err := version.SwitchVersion(binary.UserID, installation.Version, dbService); err != nil {
+		t.Fatal(err)
+	}
+	active, err := dbService.Versions.Get(binary.ID)
+	if err != nil || active.SymlinkPath != destination {
+		t.Fatalf("active version = %+v, error = %v", active, err)
+	}
+	if err := RemoveBinary(binary.UserID, dbService, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{source, destination} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("path %q still exists or cannot be inspected: %v", path, err)
+		}
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 )
 
@@ -23,11 +22,19 @@ func ComputeDigest(fields ...string) string {
 
 // ComputeSHA256 computes the SHA256 checksum of a file
 func ComputeSHA256(filePath string) (string, error) {
-	f, err := os.Open(filePath)
+	f, err := openChecksumFile(filePath)
 	if err != nil {
 		return "", fmt.Errorf("failed to open file: %w", err)
 	}
 	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return "", fmt.Errorf("failed to inspect file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("path is not a regular file: %s", filePath)
+	}
 
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
