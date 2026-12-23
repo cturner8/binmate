@@ -49,7 +49,12 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 			if info.Mode()&os.ModeSymlink != 0 {
 				return targetInstallPath, nil
 			}
-			return "", nil
+			resolvedVersionPath, versionErr := filepath.EvalSymlinks(versionPath)
+			resolvedTargetPath, targetErr := filepath.EvalSymlinks(targetInstallPath)
+			if versionErr == nil && targetErr == nil && resolvedVersionPath == resolvedTargetPath {
+				return "", nil
+			}
+			return targetInstallPath, nil
 		}
 		// File exists, remove it
 		if err := os.Remove(targetInstallPath); err != nil {

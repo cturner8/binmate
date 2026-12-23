@@ -105,18 +105,6 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 		return nil, fmt.Errorf("failed to get file info: %w", err)
 	}
 
-	// Handle optional InstallPath
-	customInstallPath := ""
-	if binaryConfig.InstallPath != nil {
-		customInstallPath = *binaryConfig.InstallPath
-	}
-
-	// Set active version (create symlink)
-	symlinkPath, err := v.SetActiveVersion(destPath, customInstallPath, binaryConfig.Name, binaryConfig.Alias)
-	if err != nil {
-		return nil, fmt.Errorf("failed to set active version: %w", err)
-	}
-
 	// Create installation record
 	installation := &database.Installation{
 		Version:           resolvedVersion,
@@ -127,6 +115,12 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 		Checksum:          binaryChecksum,
 		ChecksumAlgorithm: "SHA256",
 		FileSize:          fileInfo.Size(),
+	}
+
+	// Set active version (create symlink)
+	symlinkPath, err := v.SetActiveInstallation(binaryConfig, installation, dbService)
+	if err != nil {
+		return nil, fmt.Errorf("failed to activate installation: %w", err)
 	}
 
 	if err := dbService.Installations.Create(installation); err != nil {

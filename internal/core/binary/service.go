@@ -307,24 +307,19 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 		FileSize:          fileInfo.Size(),
 	}
 
-	if err := dbService.Installations.Create(installation); err != nil {
-		return nil, fmt.Errorf("failed to save installation: %w", err)
-	}
-
 	// 10. Create symlink unless importing with keepLocation
 	symlinkPath := ""
 	if keepLocation {
 		log.Printf("Skipping symlink creation for keep-location import: %s", installedPath)
 	} else {
-		customInstallPath := ""
-		if binary.InstallPath != nil {
-			customInstallPath = *binary.InstallPath
-		}
-
-		symlinkPath, err = v.SetActiveVersion(installedPath, customInstallPath, binary.Name, binary.Alias)
+		symlinkPath, err = v.SetActiveInstallation(binary, installation, dbService)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create symlink: %w", err)
 		}
+	}
+
+	if err := dbService.Installations.Create(installation); err != nil {
+		return nil, fmt.Errorf("failed to save installation: %w", err)
 	}
 
 	// 11. Update active version

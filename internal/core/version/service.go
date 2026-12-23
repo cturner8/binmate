@@ -26,13 +26,30 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 	if err != nil {
 		return fmt.Errorf("version %s not installed: %w", version, err)
 	}
+
+	symlinkPath, err := SetActiveInstallation(binary, installation, dbService)
+	if err != nil {
+		return err
+	}
+
+	// Update the versions table
+	if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
+		return fmt.Errorf("failed to update version record: %w", err)
+	}
+
+	log.Printf("Switched %s to version %s", binaryID, version)
+	return nil
+}
+
+// SetActiveInstallation validates and activates an installation without updating its version record.
+func SetActiveInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, error) {
 	if installation.Checksum != "" {
 		if installation.ChecksumAlgorithm == "" {
-			return fmt.Errorf("failed to verify version %s: checksum algorithm is missing", version)
+			return "", fmt.Errorf("failed to verify version %s: checksum algorithm is missing", installation.Version)
 		}
 		digest := strings.ToLower(installation.ChecksumAlgorithm) + ":" + installation.Checksum
 		if err := crypto.VerifyDigest(installation.InstalledPath, digest); err != nil {
-			return fmt.Errorf("version %s does not match its recorded checksum: %w", version, err)
+			return "", fmt.Errorf("version %s does not match its recorded checksum: %w", installation.Version, err)
 		}
 	}
 
@@ -44,7 +61,7 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 
 	installPath, err := getInstallBinPath(customInstallPath)
 	if err != nil {
-		return fmt.Errorf("unable to resolve install path: %w", err)
+		return "", fmt.Errorf("unable to resolve install path: %w", err)
 	}
 	symlinkName := binary.Name
 	if binary.Alias != nil && *binary.Alias != "" {
@@ -53,19 +70,19 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 	targetInstallPath := filepath.Join(installPath, symlinkName)
 	targetInfo, targetErr := os.Lstat(targetInstallPath)
 	if targetErr != nil && !errors.Is(targetErr, os.ErrNotExist) {
-		return fmt.Errorf("unable to inspect install path: %w", targetErr)
+		return "", fmt.Errorf("unable to inspect install path: %w", targetErr)
 	}
 	if targetErr == nil && targetInfo.Mode()&os.ModeSymlink == 0 {
 		targetInfo, targetErr = os.Stat(targetInstallPath)
 		if targetErr != nil {
-			return fmt.Errorf("unable to inspect install path: %w", targetErr)
+			return "", fmt.Errorf("unable to inspect install path: %w", targetErr)
 		}
 		if targetInfo.Mode().IsRegular() {
 			selectedInfo, statErr := os.Stat(installation.InstalledPath)
 			if statErr != nil || !os.SameFile(targetInfo, selectedInfo) {
 				installations, listErr := dbService.Installations.ListByBinary(binary.ID)
 				if listErr != nil {
-					return fmt.Errorf("failed to list installed versions: %w", listErr)
+					return "", fmt.Errorf("failed to list installed versions: %w", listErr)
 				}
 				for _, other := range installations {
 					if other.ID == installation.ID {
@@ -76,10 +93,10 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 						if errors.Is(statErr, os.ErrNotExist) {
 							continue
 						}
-						return fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
+						return "", fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
 					}
 					if otherInfo.Mode().IsRegular() && os.SameFile(targetInfo, otherInfo) {
-						return fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", version, other.Version)
+						return "", fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
 					}
 				}
 			}
@@ -89,16 +106,10 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 	// Update the symlink
 	symlinkPath, err := SetActiveVersion(installation.InstalledPath, customInstallPath, binary.Name, binary.Alias)
 	if err != nil {
-		return fmt.Errorf("failed to set active version: %w", err)
+		return "", fmt.Errorf("failed to set active version: %w", err)
 	}
 
-	// Update the versions table
-	if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
-		return fmt.Errorf("failed to update version record: %w", err)
-	}
-
-	log.Printf("Switched %s to version %s", binaryID, version)
-	return nil
+	return symlinkPath, nil
 }
 
 // GetActiveVersion retrieves the currently active version for a binary

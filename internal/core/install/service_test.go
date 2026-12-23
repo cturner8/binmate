@@ -235,6 +235,49 @@ func TestInstallBinaryInstallsDownloadedArchive(t *testing.T) {
 	}
 }
 
+func TestInstallBinaryPreservesInPlaceInstallation(t *testing.T) {
+	dbService := setupTestDB(t)
+	environment := newInstallEnvironment(t)
+	installPath := filepath.Join(environment, "bin")
+	if err := os.MkdirAll(installPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binary := createTestBinary(t, dbService, "test")
+	binary.InstallPath = &installPath
+	if err := dbService.Binaries.Update(binary); err != nil {
+		t.Fatal(err)
+	}
+	inPlacePath := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(inPlacePath, []byte("version one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inPlace := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: inPlacePath}
+	if err := dbService.Installations.Create(inPlace); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbService.Versions.Set(binary.ID, inPlace.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	archive, _, release := installArchiveFixture(t, "v2", binary.Name)
+	useInstallTransport(t,
+		testutil.HTTPResponse{Header: http.Header{"Content-Type": []string{"application/json"}}, Body: release},
+		testutil.HTTPResponse{Body: archive},
+	)
+	if _, err := InstallBinary(binary.UserID, "v2", dbService); err == nil || !strings.Contains(err.Error(), "overwrite in-place") {
+		t.Fatalf("install error = %v", err)
+	}
+	if content, err := os.ReadFile(inPlacePath); err != nil || string(content) != "version one" {
+		t.Fatalf("in-place content = %q, error = %v", content, err)
+	}
+	active, err := dbService.Versions.Get(binary.ID)
+	if err != nil || active.InstallationID != inPlace.ID {
+		t.Fatalf("active version = %+v, error = %v", active, err)
+	}
+	if _, err := dbService.Installations.Get(binary.ID, "v2"); !errors.Is(err, database.ErrNotFound) {
+		t.Fatalf("new installation error = %v", err)
+	}
+}
+
 func TestInstallBinaryRejectsChecksumMismatch(t *testing.T) {
 	dbService := setupTestDB(t)
 

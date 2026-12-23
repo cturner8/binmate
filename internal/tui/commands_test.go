@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"cturner8/binmate/internal/core/config"
+	"cturner8/binmate/internal/core/crypto"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/testutil"
 )
@@ -112,11 +113,15 @@ func TestSwitchAndDeleteVersionCommands(t *testing.T) {
 	if err := os.WriteFile(installedPath, []byte("binary"), 0o755); err != nil {
 		t.Fatalf("write installed binary: %v", err)
 	}
+	checksum, err := crypto.ComputeSHA256(installedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	installation := &database.Installation{
 		BinaryID:          binary.ID,
 		Version:           "v1",
 		InstalledPath:     installedPath,
-		Checksum:          "checksum",
+		Checksum:          checksum,
 		ChecksumAlgorithm: "SHA256",
 	}
 	if err := service.Installations.Create(installation); err != nil {
@@ -141,6 +146,57 @@ func TestSwitchAndDeleteVersionCommands(t *testing.T) {
 	}
 	if _, err := service.Installations.Get(binary.ID, "v1"); err != database.ErrNotFound {
 		t.Errorf("deleted installation error = %v, want %v", err, database.ErrNotFound)
+	}
+}
+
+func TestSwitchVersionCommandPreservesInPlaceInstallation(t *testing.T) {
+	service := testutil.NewRepositoryService(t)
+	installPath := t.TempDir()
+	binary := &database.Binary{UserID: "tool", Name: "tool", Provider: "local", Format: "binary", InstallPath: &installPath}
+	if err := service.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	inPlacePath := filepath.Join(installPath, binary.Name)
+	selectedPath := filepath.Join(t.TempDir(), binary.Name)
+	for _, path := range []string{inPlacePath, selectedPath} {
+		if err := os.WriteFile(path, []byte(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inPlace := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: inPlacePath}
+	selected := &database.Installation{BinaryID: binary.ID, Version: "v2", InstalledPath: selectedPath}
+	for _, installation := range []*database.Installation{inPlace, selected} {
+		checksum, err := crypto.ComputeSHA256(installation.InstalledPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		installation.Checksum, installation.ChecksumAlgorithm = checksum, "SHA256"
+		if err := service.Installations.Create(installation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := service.Versions.Set(binary.ID, inPlace.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	msg := switchVersion(service, binary, selected)().(versionSwitchedMsg)
+	if msg.err == nil || !strings.Contains(msg.err.Error(), "overwrite in-place") {
+		t.Fatalf("switch error = %v", msg.err)
+	}
+	if content, err := os.ReadFile(inPlacePath); err != nil || string(content) != inPlacePath {
+		t.Fatalf("in-place content = %q, error = %v", content, err)
+	}
+	active, err := service.Versions.Get(binary.ID)
+	if err != nil || active.InstallationID != inPlace.ID {
+		t.Fatalf("active version = %+v, error = %v", active, err)
+	}
+
+	if err := os.WriteFile(selectedPath, []byte("changed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	msg = switchVersion(service, binary, selected)().(versionSwitchedMsg)
+	if msg.err == nil || !strings.Contains(msg.err.Error(), "checksum") {
+		t.Fatalf("switch with changed file error = %v", msg.err)
 	}
 }
 

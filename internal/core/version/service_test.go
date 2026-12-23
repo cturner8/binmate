@@ -775,6 +775,29 @@ func TestAbsolutePathPreservingComponentsWindowsRootedPath(t *testing.T) {
 	}
 }
 
+func TestAbsolutePathPreservingComponentsWindowsDriveRelativePath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows path semantics")
+	}
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	volume := filepath.VolumeName(workingDirectory)
+	if volume == "" {
+		t.Skip("working directory has no drive")
+	}
+	suffix := "tools" + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "tool.exe"
+	got, err := absolutePathPreservingComponents(volume + suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := workingDirectory + string(os.PathSeparator) + suffix
+	if got != want {
+		t.Errorf("absolute path = %q, want %q", got, want)
+	}
+}
+
 func TestSetActiveVersionRejectsNonEmptyDirectoryAtTarget(t *testing.T) {
 	binDir := t.TempDir()
 	targetPath := filepath.Join(binDir, "tool")

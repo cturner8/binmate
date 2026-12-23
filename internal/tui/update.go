@@ -1113,21 +1113,8 @@ func (m model) updatePlaceholderView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // switchVersion switches the active version of a binary
 func switchVersion(dbService *repository.Service, binary *database.Binary, installation *database.Installation) tea.Cmd {
 	return func() tea.Msg {
-		// Handle optional InstallPath
-		customInstallPath := ""
-		if binary.InstallPath != nil {
-			customInstallPath = *binary.InstallPath
-		}
-
-		// Update the symlink
-		symlinkPath, err := versionSvc.SetActiveVersion(installation.InstalledPath, customInstallPath, binary.Name, binary.Alias)
-		if err != nil {
-			return versionSwitchedMsg{err: fmt.Errorf("failed to set active version: %w", err)}
-		}
-
-		// Update the versions table
-		if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
-			return versionSwitchedMsg{err: fmt.Errorf("failed to update version record: %w", err)}
+		if err := versionSvc.SwitchVersion(binary.UserID, installation.Version, dbService); err != nil {
+			return versionSwitchedMsg{err: err}
 		}
 
 		return versionSwitchedMsg{installation: installation, err: nil}
