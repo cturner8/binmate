@@ -1,9 +1,11 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"cturner8/binmate/internal/core/crypto"
@@ -119,7 +121,14 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 
 	// Persist the installation before changing the active executable.
 	if _, err := v.CreateAndActivateInstallation(binaryConfig, installation, dbService); err != nil {
-		return nil, err
+		activationErr := err
+		if cleanupErr := os.RemoveAll(filepath.Dir(installation.InstalledPath)); cleanupErr != nil {
+			return nil, errors.Join(
+				activationErr,
+				fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr),
+			)
+		}
+		return nil, activationErr
 	}
 
 	log.Printf("Successfully installed %s version %s", binaryID, resolvedVersion)

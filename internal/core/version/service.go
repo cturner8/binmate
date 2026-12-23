@@ -106,6 +106,13 @@ func prepareActiveInstallation(binary *database.Binary, installation *database.I
 	if err != nil {
 		return "", nil, fmt.Errorf("unable to resolve install path: %w", err)
 	}
+	if err := os.MkdirAll(installPath, 0o755); err != nil {
+		return "", nil, fmt.Errorf("unable to create install path: %w", err)
+	}
+	installPath, err = ResolveInstallationPath(installPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("unable to resolve install path: %w", err)
+	}
 	symlinkName := binary.Name
 	if binary.Alias != nil && *binary.Alias != "" {
 		symlinkName = *binary.Alias
@@ -334,13 +341,70 @@ func sameUnresolvedPath(left string, right string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if leftPath == rightPath {
-		return true, nil
+	leftInfo, err := os.Lstat(leftPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
 	}
-	return strings.EqualFold(leftPath, rightPath) &&
-		(runtime.GOOS == "windows" ||
-			pathHasCaseInsensitiveDirectory(leftPath) ||
-			pathHasCaseInsensitiveDirectory(rightPath)), nil
+	if err != nil {
+		return false, err
+	}
+	rightInfo, err := os.Lstat(rightPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !os.SameFile(leftInfo, rightInfo) {
+		return false, nil
+	}
+
+	leftParent, leftName, err := splitFinalPathComponent(leftPath)
+	if err != nil {
+		return false, err
+	}
+	rightParent, rightName, err := splitFinalPathComponent(rightPath)
+	if err != nil {
+		return false, err
+	}
+	leftParent, err = filepath.EvalSymlinks(leftParent)
+	if err != nil {
+		return false, err
+	}
+	rightParent, err = filepath.EvalSymlinks(rightParent)
+	if err != nil {
+		return false, err
+	}
+	caseInsensitive := runtime.GOOS == "windows" ||
+		pathHasCaseInsensitiveDirectory(leftPath) ||
+		pathHasCaseInsensitiveDirectory(rightPath)
+	parentsEqual := leftParent == rightParent ||
+		(strings.EqualFold(leftParent, rightParent) &&
+			caseInsensitive)
+	namesEqual := leftName == rightName ||
+		(strings.EqualFold(leftName, rightName) &&
+			caseInsensitive)
+	return parentsEqual && namesEqual, nil
+}
+
+func splitFinalPathComponent(path string) (string, string, error) {
+	end := len(path)
+	for end > 0 && os.IsPathSeparator(path[end-1]) {
+		end--
+	}
+	if end == 0 {
+		return "", "", fmt.Errorf("path has no final component: %s", path)
+	}
+	separator := end - 1
+	for separator >= 0 && !os.IsPathSeparator(path[separator]) {
+		separator--
+	}
+	name := path[separator+1 : end]
+	parent := path[:separator+1]
+	if parent == "" {
+		parent = "."
+	}
+	return parent, name, nil
 }
 
 func pathHasCaseInsensitiveDirectory(path string) bool {

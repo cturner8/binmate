@@ -20,6 +20,10 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	if err != nil {
 		return "", fmt.Errorf("unable to create install path: %s", err)
 	}
+	installPath, err = ResolveInstallationPath(installPath)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve install path: %w", err)
+	}
 
 	// Use alias if provided, otherwise use binary name
 	symlinkName := binaryName

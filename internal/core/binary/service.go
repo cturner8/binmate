@@ -328,7 +328,14 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 	} else {
 		_, err = v.CreateAndActivateInstallation(binary, installation, dbService)
 		if err != nil {
-			return nil, err
+			activationErr := err
+			if cleanupErr := os.RemoveAll(filepath.Dir(installation.InstalledPath)); cleanupErr != nil {
+				return nil, errors.Join(
+					activationErr,
+					fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr),
+				)
+			}
+			return nil, activationErr
 		}
 	}
 

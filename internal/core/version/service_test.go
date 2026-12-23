@@ -567,6 +567,59 @@ func TestSwitchVersionPersistsRelativeInstallPath(t *testing.T) {
 	}
 }
 
+func TestSwitchVersionPreservesInstallPathSymlinkDotDotSemantics(t *testing.T) {
+	dbService := setupTestDB(t)
+	binary := createTestBinary(t, dbService)
+	root := t.TempDir()
+	realDir := filepath.Join(root, "real")
+	childDir := filepath.Join(realDir, "child")
+	aliasDir := filepath.Join(root, "alias")
+	for _, directory := range []string{childDir, aliasDir} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkPath := filepath.Join(aliasDir, "link")
+	if err := os.Symlink(childDir, linkPath); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	rawInstallPath := linkPath + string(os.PathSeparator) + ".."
+	binary.InstallPath = &rawInstallPath
+	if err := dbService.Binaries.Update(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	installation2 := createTestInstallation(t, dbService, binary.ID, "v2")
+	destination := filepath.Join(realDir, binary.Name)
+	vendorPath := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(vendorPath, []byte("in-place"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(vendorPath, destination); err != nil {
+		t.Fatal(err)
+	}
+	inPlace := &database.Installation{
+		BinaryID:      binary.ID,
+		Version:       "v0",
+		InstalledPath: rawInstallPath + string(os.PathSeparator) + binary.Name,
+	}
+	if err := dbService.Installations.Create(inPlace); err != nil {
+		t.Fatal(err)
+	}
+
+	err := SwitchVersion(binary.UserID, installation2.Version, dbService)
+	if err == nil || !strings.Contains(err.Error(), "overwrite in-place") {
+		t.Fatalf("switch error = %v, want in-place protection", err)
+	}
+	if _, err := os.Readlink(destination); err != nil {
+		t.Fatalf("destination symlink removed: %v", err)
+	}
+	lexicalDestination := filepath.Join(aliasDir, binary.Name)
+	if _, err := os.Lstat(lexicalDestination); !os.IsNotExist(err) {
+		t.Fatalf("activation touched lexical path %q: %v", lexicalDestination, err)
+	}
+}
+
 func TestCreateAndActivateInstallation(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		dbService := setupTestDB(t)
@@ -864,7 +917,7 @@ func TestSetActiveInstallationReportsValidationFailures(t *testing.T) {
 		installation := &database.Installation{BinaryID: binary.ID, Version: "v1"}
 
 		_, err := SetActiveInstallation(binary, installation, dbService)
-		if err == nil || !strings.Contains(err.Error(), "unable to inspect install path") {
+		if err == nil || !strings.Contains(err.Error(), "unable to create install path") {
 			t.Fatalf("target inspection error = %v", err)
 		}
 	})
@@ -1436,6 +1489,38 @@ func TestSetActiveVersionReactivatesThroughTraversalOnlyAncestor(t *testing.T) {
 	}
 	if reactivated != link {
 		t.Errorf("reactivated path = %q, want %q", reactivated, link)
+	}
+}
+
+func TestSetActiveVersionPreservesInstallPathSymlinkDotDotSemantics(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "real")
+	childDir := filepath.Join(realDir, "child")
+	aliasDir := filepath.Join(root, "alias")
+	for _, directory := range []string{childDir, aliasDir} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(childDir, filepath.Join(aliasDir, "link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	installPath := filepath.Join(aliasDir, "link") + string(os.PathSeparator) + ".."
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	link, err := SetActiveVersion(source, installPath, "tool", nil)
+	if err != nil {
+		t.Fatalf("SetActiveVersion: %v", err)
+	}
+	want := filepath.Join(realDir, "tool")
+	if link != want {
+		t.Errorf("active path = %q, want %q", link, want)
+	}
+	if _, err := os.Lstat(filepath.Join(aliasDir, "tool")); !os.IsNotExist(err) {
+		t.Fatalf("lexically cleaned destination exists: %v", err)
 	}
 }
 

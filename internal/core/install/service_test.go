@@ -276,6 +276,10 @@ func TestInstallBinaryPreservesInPlaceInstallation(t *testing.T) {
 	if _, err := dbService.Installations.Get(binary.ID, "v2"); !errors.Is(err, database.ErrNotFound) {
 		t.Fatalf("new installation error = %v", err)
 	}
+	managedDir := filepath.Join(environment, "data", "binmate", "versions", binary.UserID, "v2")
+	if _, err := os.Stat(managedDir); !os.IsNotExist(err) {
+		t.Fatalf("managed payload directory remains: %v", err)
+	}
 }
 
 func TestInstallBinaryRejectsChecksumMismatch(t *testing.T) {

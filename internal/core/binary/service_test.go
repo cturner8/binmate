@@ -274,6 +274,48 @@ func TestImportBinaryPreservesInPlaceInstallation(t *testing.T) {
 	}
 }
 
+func TestImportBinaryCleansManagedPayloadAfterActivationFailure(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{
+		UserID:      "tool",
+		Name:        "tool",
+		Provider:    "local",
+		Format:      "binary",
+		InstallPath: &installPath,
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	inPlacePath := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(inPlacePath, []byte("in-place"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: inPlacePath}
+	if err := dbService.Installations.Create(previous); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(source, []byte("managed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v2", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "overwrite in-place") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	managedDir, err := getManagedPath(binary.UserID, "v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(managedDir); !os.IsNotExist(err) {
+		t.Fatalf("managed payload directory remains: %v", err)
+	}
+}
+
 func TestImportBinaryInstallationWriteFailurePreservesActiveLink(t *testing.T) {
 	dbService := setupTestDB(t)
 	dataHome := t.TempDir()
