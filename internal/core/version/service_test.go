@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"cturner8/binmate/internal/core/crypto"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
 	"cturner8/binmate/internal/testutil"
@@ -39,6 +40,10 @@ func createTestInstallation(t *testing.T, dbService *repository.Service, binaryI
 	if err := os.WriteFile(binaryPath, []byte("#!/bin/bash\necho test"), 0755); err != nil {
 		t.Fatalf("Failed to create test binary file: %v", err)
 	}
+	checksum, err := crypto.ComputeSHA256(binaryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	installation := &database.Installation{
 		BinaryID:          binaryID,
@@ -46,7 +51,7 @@ func createTestInstallation(t *testing.T, dbService *repository.Service, binaryI
 		InstalledPath:     binaryPath,
 		SourceURL:         "https://github.com/test/test/releases/download/v1.0.0/test.tar.gz",
 		FileSize:          100,
-		Checksum:          "abc123",
+		Checksum:          checksum,
 		ChecksumAlgorithm: "SHA256",
 	}
 	if err := dbService.Installations.Create(installation); err != nil {
@@ -183,12 +188,16 @@ func TestSwitchVersionKeepsInstallationAtLinkPath(t *testing.T) {
 	if err := os.WriteFile(installedPath, []byte("binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	checksum, err := crypto.ComputeSHA256(installedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	installation := &database.Installation{
 		BinaryID:          binary.ID,
 		Version:           "v1",
 		InstalledPath:     installedPath,
 		SourceURL:         "local",
-		Checksum:          "checksum",
+		Checksum:          checksum,
 		ChecksumAlgorithm: "SHA256",
 	}
 	if err := dbService.Installations.Create(installation); err != nil {
@@ -206,6 +215,135 @@ func TestSwitchVersionKeepsInstallationAtLinkPath(t *testing.T) {
 	}
 	if content, err := os.ReadFile(installedPath); err != nil || string(content) != "binary" {
 		t.Fatalf("binary content = %q, error = %v", content, err)
+	}
+}
+
+func TestSwitchVersionDoesNotOverwriteAnotherInPlaceInstallation(t *testing.T) {
+	dbService := setupTestDB(t)
+	binary := createTestBinary(t, dbService)
+	installPath := t.TempDir()
+	binary.InstallPath = &installPath
+	if err := dbService.Binaries.Update(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	inPlacePath := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(inPlacePath, []byte("version one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inPlaceChecksum, err := crypto.ComputeSHA256(inPlacePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inPlace := &database.Installation{
+		BinaryID:          binary.ID,
+		Version:           "v1",
+		InstalledPath:     inPlacePath,
+		SourceURL:         "local",
+		Checksum:          inPlaceChecksum,
+		ChecksumAlgorithm: "SHA256",
+	}
+	if err := dbService.Installations.Create(inPlace); err != nil {
+		t.Fatal(err)
+	}
+
+	versionTwoPath := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(versionTwoPath, []byte("version two"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	versionTwoChecksum, err := crypto.ComputeSHA256(versionTwoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionTwo := &database.Installation{
+		BinaryID:          binary.ID,
+		Version:           "v2",
+		InstalledPath:     versionTwoPath,
+		SourceURL:         "local",
+		Checksum:          versionTwoChecksum,
+		ChecksumAlgorithm: "SHA256",
+	}
+	if err := dbService.Installations.Create(versionTwo); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SwitchVersion(binary.UserID, "v2", dbService); err == nil {
+		t.Fatal("expected switching to preserve the in-place installation")
+	}
+	if content, err := os.ReadFile(inPlacePath); err != nil || string(content) != "version one" {
+		t.Fatalf("in-place content = %q, error = %v", content, err)
+	}
+	if info, err := os.Lstat(inPlacePath); err != nil || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("in-place path is not a regular file: info=%v, error=%v", info, err)
+	}
+}
+
+func TestSwitchVersionRejectsInstallationWhoseContentChanged(t *testing.T) {
+	dbService := setupTestDB(t)
+	binary := createTestBinary(t, dbService)
+	installPath := t.TempDir()
+	binary.InstallPath = &installPath
+	if err := dbService.Binaries.Update(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	v1Path := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(v1Path, []byte("version one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	v1Checksum, err := crypto.ComputeSHA256(v1Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := &database.Installation{
+		BinaryID:          binary.ID,
+		Version:           "v1",
+		InstalledPath:     v1Path,
+		SourceURL:         "local",
+		Checksum:          v1Checksum,
+		ChecksumAlgorithm: "SHA256",
+	}
+	if err := dbService.Installations.Create(v1); err != nil {
+		t.Fatal(err)
+	}
+
+	v2Path := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(v2Path, []byte("version two"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	v2Checksum, err := crypto.ComputeSHA256(v2Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := &database.Installation{
+		BinaryID:          binary.ID,
+		Version:           "v2",
+		InstalledPath:     v2Path,
+		SourceURL:         "local",
+		Checksum:          v2Checksum,
+		ChecksumAlgorithm: "SHA256",
+	}
+	if err := dbService.Installations.Create(v2); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(v1Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(v2Path, v1Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbService.Versions.Set(binary.ID, v2.ID, v1Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := SwitchVersion(binary.UserID, "v1", dbService); err == nil {
+		t.Fatal("expected switch to reject the path containing different version contents")
+	}
+	active, err := dbService.Versions.Get(binary.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if active.InstallationID != v2.ID {
+		t.Errorf("active installation = %d, want v2 ID %d", active.InstallationID, v2.ID)
 	}
 }
 
@@ -427,6 +565,64 @@ func TestSetActiveVersionKeepsExistingBinaryAtDestination(t *testing.T) {
 	content, err := os.ReadFile(binaryPath)
 	if err != nil || string(content) != "binary" {
 		t.Fatalf("binary content = %q, error = %v", content, err)
+	}
+}
+
+func TestSetActiveVersionDetectsCaseInsensitiveSameFile(t *testing.T) {
+	binDir := t.TempDir()
+	destination := filepath.Join(binDir, "Tool")
+	if err := os.WriteFile(destination, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(binDir, "tool")
+	if _, err := os.Stat(source); err != nil {
+		t.Skip("filesystem is case-sensitive")
+	}
+
+	link, err := SetActiveVersion(source, binDir, "tool", nil)
+	if err != nil {
+		t.Fatalf("SetActiveVersion: %v", err)
+	}
+	if link != "" {
+		t.Errorf("symlink path = %q, want empty", link)
+	}
+	if content, err := os.ReadFile(destination); err != nil || string(content) != "binary" {
+		t.Fatalf("binary content = %q, error = %v", content, err)
+	}
+}
+
+func TestSetActiveVersionPreservesSymlinkDotDotSemantics(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(realDir, "child"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "alias"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(realDir, "child"), filepath.Join(root, "alias", "link")); err != nil {
+		t.Fatal(err)
+	}
+	actualBinary := filepath.Join(realDir, "tool")
+	if err := os.WriteFile(actualBinary, []byte("actual"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lexicalBinary := filepath.Join(root, "alias", "tool")
+	if err := os.WriteFile(lexicalBinary, []byte("lexical"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(root, "alias", "link") + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "tool"
+
+	link, err := SetActiveVersion(source, t.TempDir(), "active", nil)
+	if err != nil {
+		t.Fatalf("SetActiveVersion: %v", err)
+	}
+	content, err := os.ReadFile(link)
+	if err != nil {
+		t.Fatalf("read activated binary: %v", err)
+	}
+	if string(content) != "actual" {
+		t.Errorf("activated content = %q, want actual target content", content)
 	}
 }
 

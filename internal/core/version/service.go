@@ -1,9 +1,14 @@
 package version
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
+	"strings"
 
+	"cturner8/binmate/internal/core/crypto"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
 )
@@ -21,11 +26,61 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 	if err != nil {
 		return fmt.Errorf("version %s not installed: %w", version, err)
 	}
+	if installation.Checksum != "" {
+		if installation.ChecksumAlgorithm == "" {
+			return fmt.Errorf("failed to verify version %s: checksum algorithm is missing", version)
+		}
+		digest := strings.ToLower(installation.ChecksumAlgorithm) + ":" + installation.Checksum
+		if err := crypto.VerifyDigest(installation.InstalledPath, digest); err != nil {
+			return fmt.Errorf("version %s does not match its recorded checksum: %w", version, err)
+		}
+	}
 
 	// Handle optional InstallPath
 	customInstallPath := ""
 	if binary.InstallPath != nil {
 		customInstallPath = *binary.InstallPath
+	}
+
+	installPath, err := getInstallBinPath(customInstallPath)
+	if err != nil {
+		return fmt.Errorf("unable to resolve install path: %w", err)
+	}
+	symlinkName := binary.Name
+	if binary.Alias != nil && *binary.Alias != "" {
+		symlinkName = *binary.Alias
+	}
+	targetInstallPath := filepath.Join(installPath, symlinkName)
+	targetInfo, targetErr := os.Lstat(targetInstallPath)
+	if targetErr != nil && !errors.Is(targetErr, os.ErrNotExist) {
+		return fmt.Errorf("unable to inspect install path: %w", targetErr)
+	}
+	if targetErr == nil && targetInfo.Mode()&os.ModeSymlink == 0 {
+		targetInfo, targetErr = os.Stat(targetInstallPath)
+		if targetErr != nil {
+			return fmt.Errorf("unable to inspect install path: %w", targetErr)
+		}
+		if targetInfo.Mode().IsRegular() {
+			installations, listErr := dbService.Installations.ListByBinary(binary.ID)
+			if listErr != nil {
+				return fmt.Errorf("failed to list installed versions: %w", listErr)
+			}
+			for _, other := range installations {
+				if other.ID == installation.ID {
+					continue
+				}
+				otherInfo, statErr := os.Stat(other.InstalledPath)
+				if statErr != nil {
+					if errors.Is(statErr, os.ErrNotExist) {
+						continue
+					}
+					return fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
+				}
+				if otherInfo.Mode().IsRegular() && os.SameFile(targetInfo, otherInfo) {
+					return fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", version, other.Version)
+				}
+			}
+		}
 	}
 
 	// Update the symlink

@@ -28,30 +28,27 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 
 	targetInstallPath := filepath.Join(installPath, symlinkName)
 
-	versionPath, err = filepath.Abs(versionPath)
+	versionPath, err = absolutePathPreservingComponents(versionPath)
 	if err != nil {
 		return "", fmt.Errorf("unable to resolve version path: %w", err)
 	}
-	resolvedVersionPath, err := filepath.EvalSymlinks(versionPath)
+	versionInfo, err := os.Stat(versionPath)
 	if err != nil {
 		return "", fmt.Errorf("unable to resolve version path: %w", err)
+	}
+	if !versionInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("version path is not a regular file: %s", versionPath)
 	}
 
 	// Remove existing symlink/file if present
 	info, err := os.Lstat(targetInstallPath)
 	if err == nil {
-		resolvedTargetPath, resolveErr := filepath.EvalSymlinks(targetInstallPath)
-		if resolveErr == nil {
-			resolvedTargetPath, resolveErr = filepath.Abs(resolvedTargetPath)
-			if resolveErr != nil {
-				return "", fmt.Errorf("unable to resolve install path: %w", resolveErr)
+		targetInfo, statErr := os.Stat(targetInstallPath)
+		if statErr == nil && os.SameFile(versionInfo, targetInfo) {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return targetInstallPath, nil
 			}
-			if resolvedVersionPath == resolvedTargetPath {
-				if info.Mode()&os.ModeSymlink != 0 {
-					return targetInstallPath, nil
-				}
-				return "", nil
-			}
+			return "", nil
 		}
 		// File exists, remove it
 		if err := os.Remove(targetInstallPath); err != nil {
@@ -68,4 +65,17 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	}
 
 	return targetInstallPath, nil
+}
+
+func absolutePathPreservingComponents(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+
+	return workingDirectory + string(os.PathSeparator) + path, nil
 }
