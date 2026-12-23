@@ -202,12 +202,16 @@ func prepareActiveInstallation(binary *database.Binary, installation *database.I
 func CreateAndActivateInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, error) {
 	resolvedPath, err := ResolveInstallationPath(installation.InstalledPath)
 	if err != nil {
-		return "", fmt.Errorf("failed to resolve installation path: %w", err)
+		return "", newManagedInstallationError(
+			fmt.Errorf("failed to resolve installation path: %w", err), true,
+		)
 	}
 	installation.InstalledPath = resolvedPath
 
 	if err := dbService.Installations.Create(installation); err != nil {
-		return "", fmt.Errorf("failed to save installation: %w", err)
+		return "", newManagedInstallationError(
+			fmt.Errorf("failed to save installation: %w", err), true,
+		)
 	}
 
 	symlinkPath, err := activateAndPersistInstallation(binary, installation, dbService)
@@ -217,13 +221,39 @@ func CreateAndActivateInstallation(binary *database.Binary, installation *databa
 
 	activationErr := fmt.Errorf("failed to activate installation: %w", err)
 	if rollbackErr := dbService.Installations.Delete(installation.ID); rollbackErr != nil {
-		return "", errors.Join(
-			activationErr,
-			fmt.Errorf("failed to remove unactivated installation: %w", rollbackErr),
+		return "", newManagedInstallationError(
+			errors.Join(
+				activationErr,
+				fmt.Errorf("failed to remove unactivated installation: %w", rollbackErr),
+			),
+			false,
 		)
 	}
 
-	return "", activationErr
+	return "", newManagedInstallationError(activationErr, true)
+}
+
+type managedInstallationError struct {
+	err              error
+	canRemovePayload bool
+}
+
+func newManagedInstallationError(err error, canRemovePayload bool) error {
+	return &managedInstallationError{err: err, canRemovePayload: canRemovePayload}
+}
+
+func (err *managedInstallationError) Error() string {
+	return err.err.Error()
+}
+
+func (err *managedInstallationError) Unwrap() error {
+	return err.err
+}
+
+// CanRemoveManagedInstallation reports whether a failed activation left no installation row.
+func CanRemoveManagedInstallation(err error) bool {
+	var installationErr *managedInstallationError
+	return errors.As(err, &installationErr) && installationErr.canRemovePayload
 }
 
 type activationSnapshot struct {

@@ -282,6 +282,55 @@ func TestInstallBinaryPreservesInPlaceInstallation(t *testing.T) {
 	}
 }
 
+func TestInstallBinaryPreservesPayloadWhenInstallationRollbackFails(t *testing.T) {
+	dbService := setupTestDB(t)
+	environment := newInstallEnvironment(t)
+	installPath := filepath.Join(environment, "bin")
+	if err := os.MkdirAll(installPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binary := createTestBinary(t, dbService, "test")
+	binary.InstallPath = &installPath
+	if err := dbService.Binaries.Update(binary); err != nil {
+		t.Fatal(err)
+	}
+	inPlacePath := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(inPlacePath, []byte("in-place"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: inPlacePath}
+	if err := dbService.Installations.Create(previous); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_install_installation_rollback
+BEFORE DELETE ON installations
+WHEN OLD.version = 'v2'
+BEGIN
+	SELECT RAISE(FAIL, 'installation delete blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+	archive, _, release := installArchiveFixture(t, "v2", binary.Name)
+	useInstallTransport(t,
+		testutil.HTTPResponse{Header: http.Header{"Content-Type": []string{"application/json"}}, Body: release},
+		testutil.HTTPResponse{Body: archive},
+	)
+
+	_, err := InstallBinary(binary.UserID, "v2", dbService)
+	if err == nil || !strings.Contains(err.Error(), "installation delete blocked") {
+		t.Fatalf("InstallBinary error = %v", err)
+	}
+	installation, err := dbService.Installations.Get(binary.ID, "v2")
+	if err != nil {
+		t.Fatalf("installation row was lost: %v", err)
+	}
+	if _, err := os.Stat(installation.InstalledPath); err != nil {
+		t.Fatalf("managed payload was removed: %v", err)
+	}
+}
+
 func TestInstallBinaryRejectsChecksumMismatch(t *testing.T) {
 	dbService := setupTestDB(t)
 

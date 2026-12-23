@@ -768,6 +768,9 @@ END
 			!strings.Contains(err.Error(), "failed to remove unactivated installation") {
 			t.Fatalf("rollback error = %v", err)
 		}
+		if CanRemoveManagedInstallation(err) {
+			t.Fatal("payload removal should be disabled when rollback fails")
+		}
 	})
 
 	t.Run("persists stable resolved path", func(t *testing.T) {

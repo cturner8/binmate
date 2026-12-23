@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"time"
 
 	"cturner8/binmate/internal/core/crypto"
@@ -23,7 +22,17 @@ type InstallBinaryResult struct {
 }
 
 // InstallBinary installs a specific version of a binary
-func InstallBinary(binaryID string, version string, dbService *repository.Service) (*InstallBinaryResult, error) {
+func InstallBinary(binaryID string, version string, dbService *repository.Service) (result *InstallBinaryResult, err error) {
+	managedDir := ""
+	defer func() {
+		if managedDir == "" || err == nil {
+			return
+		}
+		if cleanupErr := os.RemoveAll(managedDir); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr))
+		}
+	}()
+
 	// Get the binary configuration
 	binaryConfig, err := dbService.Binaries.GetByUserID(binaryID)
 	if err != nil {
@@ -88,6 +97,10 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 	}
 
 	// Extract the asset
+	managedDir, err = getExtractPath(binaryConfig.UserID, resolvedVersion)
+	if err != nil {
+		return nil, fmt.Errorf("failed to determine extraction directory: %w", err)
+	}
 	destPath, err := ExtractAsset(downloadPath, binaryConfig, resolvedVersion)
 	if err != nil {
 		return nil, fmt.Errorf("extraction failed: %w", err)
@@ -121,15 +134,12 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 
 	// Persist the installation before changing the active executable.
 	if _, err := v.CreateAndActivateInstallation(binaryConfig, installation, dbService); err != nil {
-		activationErr := err
-		if cleanupErr := os.RemoveAll(filepath.Dir(installation.InstalledPath)); cleanupErr != nil {
-			return nil, errors.Join(
-				activationErr,
-				fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr),
-			)
+		if !v.CanRemoveManagedInstallation(err) {
+			managedDir = ""
 		}
-		return nil, activationErr
+		return nil, err
 	}
+	managedDir = ""
 
 	log.Printf("Successfully installed %s version %s", binaryID, resolvedVersion)
 

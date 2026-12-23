@@ -152,7 +152,17 @@ func ImportBinary(path string, name string, dbService *repository.Service) (*dat
 // version: explicit version string (optional, auto-extracted from URL or auto-generated)
 // authenticated: whether to use GitHub token authentication
 // keepLocation: whether to keep the binary in its original location
-func ImportBinaryWithOptions(path string, name string, url string, version string, authenticated bool, keepLocation bool, dbService *repository.Service) (*database.Binary, error) {
+func ImportBinaryWithOptions(path string, name string, url string, version string, authenticated bool, keepLocation bool, dbService *repository.Service) (binaryResult *database.Binary, err error) {
+	managedDir := ""
+	defer func() {
+		if managedDir == "" || err == nil {
+			return
+		}
+		if cleanupErr := os.RemoveAll(managedDir); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr))
+		}
+	}()
+
 	// 1. Parse URL first if provided to extract name, version, and other metadata
 	var provider, providerPath, format, binaryID string
 	if url != "" {
@@ -250,6 +260,7 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 		if err != nil {
 			return nil, fmt.Errorf("failed to determine managed path: %w", err)
 		}
+		managedDir = destDir
 
 		// Create destination directory
 		if err := os.MkdirAll(destDir, 0755); err != nil {
@@ -328,14 +339,10 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 	} else {
 		_, err = v.CreateAndActivateInstallation(binary, installation, dbService)
 		if err != nil {
-			activationErr := err
-			if cleanupErr := os.RemoveAll(filepath.Dir(installation.InstalledPath)); cleanupErr != nil {
-				return nil, errors.Join(
-					activationErr,
-					fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr),
-				)
+			if !v.CanRemoveManagedInstallation(err) {
+				managedDir = ""
 			}
-			return nil, activationErr
+			return nil, err
 		}
 	}
 
@@ -353,6 +360,7 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 		}
 	}
 
+	managedDir = ""
 	log.Printf("Successfully imported %s version %s", binaryID, version)
 	return binary, nil
 }
