@@ -44,6 +44,12 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	// Remove existing symlink/file if present
 	info, err := os.Lstat(targetInstallPath)
 	if err == nil {
+		if info.IsDir() {
+			return "", fmt.Errorf("install path is a directory: %s", targetInstallPath)
+		}
+		if info.Mode()&os.ModeSymlink == 0 && !info.Mode().IsRegular() {
+			return "", fmt.Errorf("install path is not a regular file or symlink: %s", targetInstallPath)
+		}
 		targetInfo, statErr := os.Stat(targetInstallPath)
 		if statErr == nil && os.SameFile(versionInfo, targetInfo) {
 			samePath, pathErr := sameResolvedPath(versionPath, targetInstallPath)

@@ -118,14 +118,8 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 	}
 
 	// Persist the installation before changing the active executable.
-	symlinkPath, err := v.CreateAndActivateInstallation(binaryConfig, installation, dbService)
-	if err != nil {
+	if _, err := v.CreateAndActivateInstallation(binaryConfig, installation, dbService); err != nil {
 		return nil, err
-	}
-
-	// Update active version
-	if err := dbService.Versions.Set(binaryConfig.ID, installation.ID, symlinkPath); err != nil {
-		return nil, fmt.Errorf("failed to save version: %w", err)
 	}
 
 	log.Printf("Successfully installed %s version %s", binaryID, resolvedVersion)

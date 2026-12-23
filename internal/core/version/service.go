@@ -29,14 +29,8 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 		return fmt.Errorf("version %s not installed: %w", version, err)
 	}
 
-	symlinkPath, err := SetActiveInstallation(binary, installation, dbService)
-	if err != nil {
+	if _, err := activateAndPersistInstallation(binary, installation, dbService); err != nil {
 		return err
-	}
-
-	// Update the versions table
-	if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
-		return fmt.Errorf("failed to update version record: %w", err)
 	}
 
 	log.Printf("Switched %s to version %s", binaryID, version)
@@ -45,31 +39,72 @@ func SwitchVersion(binaryID string, version string, dbService *repository.Servic
 
 // SetActiveInstallation validates and activates an installation without updating its version record.
 func SetActiveInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, error) {
+	symlinkPath, snapshot, err := prepareActiveInstallation(binary, installation, dbService)
+	if err != nil {
+		return "", err
+	}
+	if err := snapshot.commit(); err != nil {
+		log.Printf("Warning: failed to remove activation backup %s: %v", snapshot.backupPath, err)
+	}
+	return symlinkPath, nil
+}
+
+func activateAndPersistInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, error) {
+	symlinkPath, snapshot, err := prepareActiveInstallation(binary, installation, dbService)
+	if err != nil {
+		return "", err
+	}
+	if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
+		restoreErr := snapshot.restore()
+		return "", errors.Join(
+			fmt.Errorf("failed to update version record: %w", err),
+			restoreErr,
+		)
+	}
+	if err := snapshot.commit(); err != nil {
+		log.Printf("Warning: failed to remove activation backup %s: %v", snapshot.backupPath, err)
+	}
+	return symlinkPath, nil
+}
+
+func prepareActiveInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, *activationSnapshot, error) {
 	resolvedPath, err := ResolveInstallationPath(installation.InstalledPath)
 	if err != nil {
-		return "", fmt.Errorf("unable to resolve version path: %w", err)
+		return "", nil, fmt.Errorf("unable to resolve version path: %w", err)
 	}
 	installation.InstalledPath = resolvedPath
 
 	if installation.Checksum != "" {
 		if installation.ChecksumAlgorithm == "" {
-			return "", fmt.Errorf("failed to verify version %s: checksum algorithm is missing", installation.Version)
+			return "", nil, fmt.Errorf("failed to verify version %s: checksum algorithm is missing", installation.Version)
 		}
 		digest := strings.ToLower(installation.ChecksumAlgorithm) + ":" + installation.Checksum
 		if err := crypto.VerifyDigest(installation.InstalledPath, digest); err != nil {
-			return "", fmt.Errorf("version %s does not match its recorded checksum: %w", installation.Version, err)
+			return "", nil, fmt.Errorf("version %s does not match its recorded checksum: %w", installation.Version, err)
 		}
 	}
 
 	// Handle optional InstallPath
 	customInstallPath := ""
 	if binary.InstallPath != nil {
-		customInstallPath = *binary.InstallPath
+		absoluteInstallPath, resolveErr := AbsoluteInstallationPath(*binary.InstallPath)
+		if resolveErr != nil {
+			return "", nil, fmt.Errorf("unable to resolve install path: %w", resolveErr)
+		}
+		customInstallPath = absoluteInstallPath
+		if absoluteInstallPath != *binary.InstallPath {
+			originalInstallPath := binary.InstallPath
+			binary.InstallPath = &absoluteInstallPath
+			if updateErr := dbService.Binaries.Update(binary); updateErr != nil {
+				binary.InstallPath = originalInstallPath
+				return "", nil, fmt.Errorf("failed to persist resolved install path: %w", updateErr)
+			}
+		}
 	}
 
 	installPath, err := getInstallBinPath(customInstallPath)
 	if err != nil {
-		return "", fmt.Errorf("unable to resolve install path: %w", err)
+		return "", nil, fmt.Errorf("unable to resolve install path: %w", err)
 	}
 	symlinkName := binary.Name
 	if binary.Alias != nil && *binary.Alias != "" {
@@ -78,23 +113,40 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 	targetInstallPath := filepath.Join(installPath, symlinkName)
 	targetInfo, targetErr := os.Lstat(targetInstallPath)
 	if targetErr != nil && !errors.Is(targetErr, os.ErrNotExist) {
-		return "", fmt.Errorf("unable to inspect install path: %w", targetErr)
+		return "", nil, fmt.Errorf("unable to inspect install path: %w", targetErr)
 	}
-	if targetErr == nil && targetInfo.Mode()&os.ModeSymlink == 0 {
+	if targetErr == nil && targetInfo.Mode()&os.ModeSymlink != 0 {
+		installations, listErr := dbService.Installations.ListByBinary(binary.ID)
+		if listErr != nil {
+			return "", nil, fmt.Errorf("failed to list installed versions: %w", listErr)
+		}
+		for _, other := range installations {
+			if other.ID == installation.ID {
+				continue
+			}
+			samePath, compareErr := sameUnresolvedPath(targetInstallPath, other.InstalledPath)
+			if compareErr != nil {
+				return "", nil, fmt.Errorf("unable to compare installed version %s: %w", other.Version, compareErr)
+			}
+			if samePath {
+				return "", nil, fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
+			}
+		}
+	} else if targetErr == nil {
 		targetInfo, targetErr = os.Stat(targetInstallPath)
 		if targetErr != nil {
-			return "", fmt.Errorf("unable to inspect install path: %w", targetErr)
+			return "", nil, fmt.Errorf("unable to inspect install path: %w", targetErr)
 		}
 		if targetInfo.Mode().IsRegular() {
 			selectedInfo, statErr := os.Stat(installation.InstalledPath)
 			if statErr != nil {
-				return "", fmt.Errorf("unable to inspect selected version: %w", statErr)
+				return "", nil, fmt.Errorf("unable to inspect selected version: %w", statErr)
 			}
 			selectedAtDestination := os.SameFile(targetInfo, selectedInfo)
 			if !selectedAtDestination {
 				installations, listErr := dbService.Installations.ListByBinary(binary.ID)
 				if listErr != nil {
-					return "", fmt.Errorf("failed to list installed versions: %w", listErr)
+					return "", nil, fmt.Errorf("failed to list installed versions: %w", listErr)
 				}
 				for _, other := range installations {
 					if other.ID == installation.ID {
@@ -105,15 +157,15 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 						if errors.Is(statErr, os.ErrNotExist) {
 							continue
 						}
-						return "", fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
+						return "", nil, fmt.Errorf("unable to inspect installed version %s: %w", other.Version, statErr)
 					}
 					if otherInfo.Mode().IsRegular() {
 						samePath, compareErr := sameResolvedPath(targetInstallPath, other.InstalledPath)
 						if compareErr != nil {
-							return "", fmt.Errorf("unable to compare installed version %s: %w", other.Version, compareErr)
+							return "", nil, fmt.Errorf("unable to compare installed version %s: %w", other.Version, compareErr)
 						}
 						if samePath {
-							return "", fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
+							return "", nil, fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
 						}
 					}
 				}
@@ -121,16 +173,25 @@ func SetActiveInstallation(binary *database.Binary, installation *database.Insta
 		}
 	}
 
+	snapshot, err := captureActivationSnapshot(targetInstallPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to preserve current install path: %w", err)
+	}
+
 	// Update the symlink
 	symlinkPath, err := SetActiveVersion(installation.InstalledPath, customInstallPath, binary.Name, binary.Alias)
 	if err != nil {
-		return "", fmt.Errorf("failed to set active version: %w", err)
+		restoreErr := snapshot.restore()
+		return "", nil, errors.Join(
+			fmt.Errorf("failed to set active version: %w", err),
+			restoreErr,
+		)
 	}
 
-	return symlinkPath, nil
+	return symlinkPath, snapshot, nil
 }
 
-// CreateAndActivateInstallation persists an installation before it can change the active executable.
+// CreateAndActivateInstallation persists and activates an installation before recording it as active.
 func CreateAndActivateInstallation(binary *database.Binary, installation *database.Installation, dbService *repository.Service) (string, error) {
 	resolvedPath, err := ResolveInstallationPath(installation.InstalledPath)
 	if err != nil {
@@ -142,7 +203,7 @@ func CreateAndActivateInstallation(binary *database.Binary, installation *databa
 		return "", fmt.Errorf("failed to save installation: %w", err)
 	}
 
-	symlinkPath, err := SetActiveInstallation(binary, installation, dbService)
+	symlinkPath, err := activateAndPersistInstallation(binary, installation, dbService)
 	if err == nil {
 		return symlinkPath, nil
 	}
@@ -156,6 +217,85 @@ func CreateAndActivateInstallation(binary *database.Binary, installation *databa
 	}
 
 	return "", activationErr
+}
+
+type activationSnapshot struct {
+	path          string
+	backupPath    string
+	symlinkTarget string
+	existed       bool
+	regularFile   bool
+	unchanged     bool
+}
+
+func captureActivationSnapshot(path string) (*activationSnapshot, error) {
+	snapshot := &activationSnapshot{path: path}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return snapshot, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	snapshot.existed = true
+	if info.Mode()&os.ModeSymlink != 0 {
+		snapshot.symlinkTarget, err = os.Readlink(path)
+		return snapshot, err
+	}
+	if !info.Mode().IsRegular() {
+		snapshot.unchanged = true
+		return snapshot, nil
+	}
+
+	backup, err := os.CreateTemp(filepath.Dir(path), ".binmate-active-backup-*")
+	if err != nil {
+		return nil, err
+	}
+	backupPath := backup.Name()
+	if closeErr := backup.Close(); closeErr != nil {
+		_ = os.Remove(backupPath)
+		return nil, closeErr
+	}
+	if err := os.Remove(backupPath); err != nil {
+		return nil, err
+	}
+	if err := os.Link(path, backupPath); err != nil {
+		return nil, err
+	}
+	snapshot.backupPath = backupPath
+	snapshot.regularFile = true
+	return snapshot, nil
+}
+
+func (snapshot *activationSnapshot) restore() error {
+	if snapshot.unchanged {
+		return nil
+	}
+	if err := os.Remove(snapshot.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("failed to remove new active path: %w", err)
+	}
+	if !snapshot.existed {
+		return nil
+	}
+	if snapshot.regularFile {
+		if err := os.Rename(snapshot.backupPath, snapshot.path); err != nil {
+			return fmt.Errorf("failed to restore previous active file %s: %w", snapshot.path, err)
+		}
+		return nil
+	}
+	if snapshot.symlinkTarget != "" {
+		if err := os.Symlink(snapshot.symlinkTarget, snapshot.path); err != nil {
+			return fmt.Errorf("failed to restore previous active symlink %s: %w", snapshot.path, err)
+		}
+	}
+	return nil
+}
+
+func (snapshot *activationSnapshot) commit() error {
+	if snapshot.backupPath == "" {
+		return nil
+	}
+	return os.Remove(snapshot.backupPath)
 }
 
 func sameResolvedPath(left string, right string) (bool, error) {
@@ -183,6 +323,24 @@ func sameResolvedPath(left string, right string) (bool, error) {
 		return strings.EqualFold(leftPath, rightPath), nil
 	}
 	return false, nil
+}
+
+func sameUnresolvedPath(left string, right string) (bool, error) {
+	leftPath, err := AbsoluteInstallationPath(left)
+	if err != nil {
+		return false, err
+	}
+	rightPath, err := AbsoluteInstallationPath(right)
+	if err != nil {
+		return false, err
+	}
+	if leftPath == rightPath {
+		return true, nil
+	}
+	return strings.EqualFold(leftPath, rightPath) &&
+		(runtime.GOOS == "windows" ||
+			pathHasCaseInsensitiveDirectory(leftPath) ||
+			pathHasCaseInsensitiveDirectory(rightPath)), nil
 }
 
 func pathHasCaseInsensitiveDirectory(path string) bool {

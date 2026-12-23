@@ -344,6 +344,38 @@ END
 	}
 }
 
+func TestKeepLocationVersionWriteFailurePreservesSource(t *testing.T) {
+	dbService := setupTestDB(t)
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_version_insert
+BEFORE INSERT ON versions
+BEGIN
+	SELECT RAISE(FAIL, 'version insert blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v1", false, true, dbService)
+	if err == nil || !strings.Contains(err.Error(), "version insert blocked") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	if content, err := os.ReadFile(source); err != nil || string(content) != "binary" {
+		t.Fatalf("source = %q, error = %v", content, err)
+	}
+	binary, err := dbService.Binaries.GetByUserID("tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.Installations.Get(binary.ID, "v1"); err != database.ErrNotFound {
+		t.Fatalf("installation error = %v, want not found", err)
+	}
+}
+
 func TestImportBinary_NonExistentFile(t *testing.T) {
 	dbService := setupTestDB(t)
 
@@ -711,6 +743,46 @@ func TestRemoveBinaryWithHardLinkedDestination(t *testing.T) {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Errorf("path %q still exists or cannot be inspected: %v", path, err)
 		}
+	}
+}
+
+func TestRemoveBinaryWithFilesPreservesMetadataAfterCleanupFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix directory permissions")
+	}
+	dbService := setupTestDB(t)
+	binary := &database.Binary{UserID: "tool", Name: "tool", Provider: "local", Format: "binary"}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	lockedDirectory := filepath.Join(t.TempDir(), "locked")
+	if err := os.Mkdir(lockedDirectory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installedPath := filepath.Join(lockedDirectory, "tool")
+	if err := os.WriteFile(installedPath, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installation := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: installedPath}
+	if err := dbService.Installations.Create(installation); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(lockedDirectory, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(lockedDirectory, 0o755)
+	})
+
+	err := RemoveBinary(binary.UserID, dbService, true)
+	if err == nil || !strings.Contains(err.Error(), "failed to remove binary files") {
+		t.Fatalf("RemoveBinary error = %v", err)
+	}
+	if _, err := os.Stat(installedPath); err != nil {
+		t.Fatalf("installation was unexpectedly removed: %v", err)
+	}
+	if _, err := dbService.Binaries.GetByUserID(binary.UserID); err != nil {
+		t.Fatalf("binary metadata was removed after cleanup failure: %v", err)
 	}
 }
 

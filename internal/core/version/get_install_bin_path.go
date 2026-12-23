@@ -25,6 +25,12 @@ func getInstallBinPath(userInstallPath string) (string, error) {
 
 			installPath = filepath.Join(homeDir, ".local", "bin")
 		}
+	} else {
+		absolutePath, err := AbsoluteInstallationPath(installPath)
+		if err != nil {
+			return "", fmt.Errorf("unable to resolve install path: %w", err)
+		}
+		installPath = absolutePath
 	}
 
 	return installPath, nil

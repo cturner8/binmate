@@ -1,6 +1,7 @@
 package binary
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -81,6 +82,8 @@ func RemoveBinary(binaryID string, dbService *repository.Service, removeFiles bo
 
 	// Delete physical files and symlinks if requested
 	if removeFiles {
+		var cleanupErrors []error
+
 		// Get the active version to find the symlink path
 		version, err := dbService.Versions.Get(binary.ID)
 		if err == nil {
@@ -89,7 +92,7 @@ func RemoveBinary(binaryID string, dbService *repository.Service, removeFiles bo
 				if err := os.Remove(version.SymlinkPath); err != nil {
 					// Log warning but continue - symlink may have been manually deleted
 					if !os.IsNotExist(err) {
-						log.Printf("Warning: failed to remove symlink %s: %v", version.SymlinkPath, err)
+						cleanupErrors = append(cleanupErrors, fmt.Errorf("failed to remove symlink %s: %w", version.SymlinkPath, err))
 					}
 				} else {
 					log.Printf("Removed symlink: %s", version.SymlinkPath)
@@ -103,12 +106,16 @@ func RemoveBinary(binaryID string, dbService *repository.Service, removeFiles bo
 				if err := os.RemoveAll(inst.InstalledPath); err != nil {
 					// Log warning but continue - files may have been manually deleted
 					if !os.IsNotExist(err) {
-						log.Printf("Warning: failed to remove installation at %s: %v", inst.InstalledPath, err)
+						cleanupErrors = append(cleanupErrors, fmt.Errorf("failed to remove installation at %s: %w", inst.InstalledPath, err))
 					}
 				} else {
 					log.Printf("Removed installation: %s", inst.InstalledPath)
 				}
 			}
+		}
+
+		if err := errors.Join(cleanupErrors...); err != nil {
+			return fmt.Errorf("failed to remove binary files: %w", err)
 		}
 	}
 
@@ -312,22 +319,31 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 	if keepLocation {
 		installation.InstalledPath, err = v.AbsoluteInstallationPath(installation.InstalledPath)
 		if err != nil {
-			return nil, fmt.Errorf("failed to resolve installation path: %w", err)
+			return nil, fmt.Errorf("failed to make installation path absolute: %w", err)
 		}
 		if err := dbService.Installations.Create(installation); err != nil {
 			return nil, fmt.Errorf("failed to save installation: %w", err)
 		}
 		log.Printf("Skipping symlink creation for keep-location import: %s", installedPath)
 	} else {
-		symlinkPath, err = v.CreateAndActivateInstallation(binary, installation, dbService)
+		_, err = v.CreateAndActivateInstallation(binary, installation, dbService)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	// 11. Update active version
-	if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
-		return nil, fmt.Errorf("failed to save version: %w", err)
+	// 11. Record keep-location imports as active without changing the filesystem.
+	if keepLocation {
+		if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
+			versionErr := fmt.Errorf("failed to save version: %w", err)
+			if deleteErr := dbService.Installations.Delete(installation.ID); deleteErr != nil {
+				return nil, errors.Join(
+					versionErr,
+					fmt.Errorf("failed to remove unactivated installation: %w", deleteErr),
+				)
+			}
+			return nil, versionErr
+		}
 	}
 
 	log.Printf("Successfully imported %s version %s", binaryID, version)
