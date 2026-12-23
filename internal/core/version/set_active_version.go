@@ -86,5 +86,15 @@ func absolutePathPreservingComponents(path string) (string, error) {
 		return volumeName + path, nil
 	}
 
+	if runtime.GOOS == "windows" {
+		if volumeName := filepath.VolumeName(path); volumeName != "" {
+			driveDirectory, err := filepath.Abs(volumeName + ".")
+			if err != nil {
+				return "", err
+			}
+			return driveDirectory + string(os.PathSeparator) + path[len(volumeName):], nil
+		}
+	}
+
 	return workingDirectory + string(os.PathSeparator) + path, nil
 }
