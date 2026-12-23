@@ -1,10 +1,12 @@
 package root
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"cturner8/binmate/internal/core/config"
+	"cturner8/binmate/internal/database/repository"
 	"cturner8/binmate/internal/testutil"
 )
 
@@ -75,5 +77,45 @@ func TestRootCommandPreRunReturnsSyncErrors(t *testing.T) {
 	err := command.PreRunE(command, nil)
 	if err == nil || !strings.Contains(err.Error(), "sync error") {
 		t.Fatalf("root sync error = %v, want wrapped sync error", err)
+	}
+}
+
+func TestRootCommandRunUsesTUIRunner(t *testing.T) {
+	service := testutil.NewRepositoryService(t)
+	cfg := &config.Config{}
+	DBService = service
+	Config = cfg
+	originalRunTUI := runTUI
+	t.Cleanup(func() {
+		DBService = nil
+		Config = nil
+		runTUI = originalRunTUI
+	})
+
+	var called bool
+	runTUI = func(gotService *repository.Service, gotConfig *config.Config) error {
+		called = true
+		if gotService != service || gotConfig != cfg {
+			t.Errorf("TUI dependencies = service %p config %p, want %p %p",
+				gotService, gotConfig, service, cfg)
+		}
+		return nil
+	}
+
+	command := NewCommand()
+	if err := command.RunE(command, nil); err != nil {
+		t.Fatalf("run root command: %v", err)
+	}
+	if !called {
+		t.Error("TUI runner was not called")
+	}
+
+	runTUI = func(*repository.Service, *config.Config) error {
+		return errors.New("terminal unavailable")
+	}
+	err := command.RunE(command, nil)
+	if err == nil || !strings.Contains(err.Error(), "TUI error") ||
+		!strings.Contains(err.Error(), "terminal unavailable") {
+		t.Errorf("TUI failure = %v", err)
 	}
 }

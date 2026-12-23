@@ -14,6 +14,11 @@ import (
 var (
 	Config    *config.Config
 	DBService *repository.Service
+	runTUI    = func(dbService *repository.Service, cfg *config.Config) error {
+		p := tui.InitProgram(dbService, cfg)
+		_, err := p.Run()
+		return err
+	}
 )
 
 func NewCommand() *cobra.Command {
@@ -36,8 +41,7 @@ func NewCommand() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			p := tui.InitProgram(DBService, Config)
-			if _, err := p.Run(); err != nil {
+			if err := runTUI(DBService, Config); err != nil {
 				return fmt.Errorf("TUI error: %w", err)
 			}
 			return nil

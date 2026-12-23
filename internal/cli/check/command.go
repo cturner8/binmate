@@ -49,27 +49,33 @@ Examples:
 				}
 
 				updatesAvailable := 0
+				failedChecks := 0
+				skippedChecks := 0
 				for _, b := range binaries {
 					binaryConfig, err := DBService.Binaries.GetByUserID(b.Binary.UserID)
 					if err != nil {
 						fmt.Fprintf(cmd.OutOrStdout(), "⚠ Failed to check %s: %v\n", b.Binary.Name, err)
+						failedChecks++
 						continue
 					}
 
 					if binaryConfig.Provider != "github" {
 						fmt.Fprintf(cmd.OutOrStdout(), "⚠ Skipping %s: only github provider is supported\n", b.Binary.Name)
+						skippedChecks++
 						continue
 					}
 
 					client, err := github.NewClientForBinary(binaryConfig)
 					if err != nil {
 						fmt.Fprintf(cmd.OutOrStdout(), "⚠ Failed to check %s: %v\n", b.Binary.Name, err)
+						failedChecks++
 						continue
 					}
 
 					release, _, err := github.FetchReleaseAsset(client, binaryConfig, "latest")
 					if err != nil {
 						fmt.Fprintf(cmd.OutOrStdout(), "⚠ Failed to check %s: %v\n", b.Binary.Name, err)
+						failedChecks++
 						continue
 					}
 
@@ -86,8 +92,17 @@ Examples:
 
 				if updatesAvailable > 0 {
 					fmt.Fprintf(cmd.OutOrStdout(), "\n%d update(s) available\n", updatesAvailable)
-				} else {
+				} else if failedChecks == 0 && skippedChecks == 0 {
 					fmt.Fprintln(cmd.OutOrStdout(), "\nAll binaries are up to date")
+				}
+				if failedChecks > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "%d check(s) failed\n", failedChecks)
+				}
+				if skippedChecks > 0 {
+					fmt.Fprintf(cmd.OutOrStdout(), "%d check(s) skipped\n", skippedChecks)
+				}
+				if failedChecks > 0 {
+					return fmt.Errorf("%d check(s) failed", failedChecks)
 				}
 				return nil
 			}
