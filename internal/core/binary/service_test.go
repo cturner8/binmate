@@ -368,6 +368,59 @@ END
 	}
 }
 
+func TestImportBinaryPreservesPreExistingManagedDirectoryAfterActivationFailure(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{
+		UserID:      "tool",
+		Name:        "tool",
+		Provider:    "local",
+		Format:      "binary",
+		InstallPath: &installPath,
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	managedDir, err := getManagedPath(binary.UserID, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(managedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(managedDir, "keep")
+	if err := os.WriteFile(sentinel, []byte("existing"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_import_version_insert
+BEFORE INSERT ON versions
+BEGIN
+	SELECT RAISE(FAIL, 'version insert blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(source, []byte("managed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = ImportBinaryWithOptions(source, "tool", "", "v1", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "version insert blocked") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "existing" {
+		t.Fatalf("pre-existing managed content = %q, error = %v", content, err)
+	}
+	if _, err := dbService.Installations.Get(binary.ID, "v1"); err != database.ErrNotFound {
+		t.Fatalf("rolled back installation error = %v", err)
+	}
+}
+
 func TestImportBinaryCleansPayloadWhenBinaryCreationFails(t *testing.T) {
 	dbService := setupTestDB(t)
 	dataHome := t.TempDir()

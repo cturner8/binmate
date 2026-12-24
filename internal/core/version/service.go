@@ -54,11 +54,14 @@ func activateAndPersistInstallation(binary *database.Binary, installation *datab
 	if err != nil {
 		return "", err
 	}
+	return persistActiveInstallation(binary, installation, symlinkPath, snapshot, dbService)
+}
+
+func persistActiveInstallation(binary *database.Binary, installation *database.Installation, symlinkPath string, snapshot *activationSnapshot, dbService *repository.Service) (string, error) {
 	if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
-		restoreErr := snapshot.restore()
-		return "", errors.Join(
+		return "", restoreActivationAfterFailure(
+			snapshot,
 			fmt.Errorf("failed to update version record: %w", err),
-			restoreErr,
 		)
 	}
 	if err := snapshot.commit(); err != nil {
@@ -212,10 +215,9 @@ func prepareActiveInstallation(binary *database.Binary, installation *database.I
 	// Update the symlink
 	symlinkPath, err := SetActiveVersion(installation.InstalledPath, customInstallPath, binary.Name, binary.Alias)
 	if err != nil {
-		restoreErr := snapshot.restore()
-		return "", nil, errors.Join(
+		return "", nil, restoreActivationAfterFailure(
+			snapshot,
 			fmt.Errorf("failed to set active version: %w", err),
-			restoreErr,
 		)
 	}
 
@@ -243,9 +245,17 @@ func CreateAndActivateInstallation(binary *database.Binary, installation *databa
 		return symlinkPath, nil
 	}
 
+	return "", rollbackFailedInstallation(installation, dbService, err)
+}
+
+func rollbackFailedInstallation(installation *database.Installation, dbService *repository.Service, err error) error {
 	activationErr := fmt.Errorf("failed to activate installation: %w", err)
+	var rollbackErr *activationRollbackFailure
+	if errors.As(err, &rollbackErr) {
+		return newManagedInstallationError(activationErr, false)
+	}
 	if rollbackErr := dbService.Installations.Delete(installation.ID); rollbackErr != nil {
-		return "", newManagedInstallationError(
+		return newManagedInstallationError(
 			errors.Join(
 				activationErr,
 				fmt.Errorf("failed to remove unactivated installation: %w", rollbackErr),
@@ -254,7 +264,7 @@ func CreateAndActivateInstallation(binary *database.Binary, installation *databa
 		)
 	}
 
-	return "", newManagedInstallationError(activationErr, true)
+	return newManagedInstallationError(activationErr, true)
 }
 
 type managedInstallationError struct {
@@ -272,6 +282,28 @@ func (err *managedInstallationError) Error() string {
 
 func (err *managedInstallationError) Unwrap() error {
 	return err.err
+}
+
+type activationRollbackFailure struct {
+	err error
+}
+
+func (err *activationRollbackFailure) Error() string {
+	return err.err.Error()
+}
+
+func (err *activationRollbackFailure) Unwrap() error {
+	return err.err
+}
+
+func restoreActivationAfterFailure(snapshot *activationSnapshot, activationErr error) error {
+	restoreErr := snapshot.restore()
+	if restoreErr == nil {
+		return activationErr
+	}
+	return &activationRollbackFailure{
+		err: errors.Join(activationErr, restoreErr),
+	}
 }
 
 // CanRemoveManagedInstallation reports whether a failed activation left no installation row.

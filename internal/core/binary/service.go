@@ -264,11 +264,21 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 		if err != nil {
 			return nil, fmt.Errorf("failed to determine managed path: %w", err)
 		}
-		managedDir = destDir
 
 		// Create destination directory
-		if err := os.MkdirAll(destDir, 0755); err != nil {
+		if err := os.Mkdir(destDir, 0o755); err != nil {
+			if !os.IsExist(err) {
+				return nil, fmt.Errorf("failed to create destination directory: %w", err)
+			}
+		} else {
+			managedDir = destDir
+		}
+		destInfo, err := os.Lstat(destDir)
+		if err != nil {
 			return nil, fmt.Errorf("failed to create destination directory: %w", err)
+		}
+		if destInfo.Mode()&os.ModeSymlink != 0 || !destInfo.IsDir() {
+			return nil, fmt.Errorf("failed to create destination directory: path is not a directory")
 		}
 
 		installedPath = filepath.Join(destDir, name)

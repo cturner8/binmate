@@ -1,6 +1,7 @@
 package version
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -770,6 +771,64 @@ END
 		}
 		if CanRemoveManagedInstallation(err) {
 			t.Fatal("payload removal should be disabled when rollback fails")
+		}
+	})
+
+	t.Run("filesystem rollback failure retains installation", func(t *testing.T) {
+		dbService := setupTestDB(t)
+		binary := createTestBinary(t, dbService)
+		installedPath := filepath.Join(t.TempDir(), binary.Name)
+		if err := os.WriteFile(installedPath, []byte("selected"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		installation := &database.Installation{
+			BinaryID:      binary.ID,
+			Version:       "v1",
+			InstalledPath: installedPath,
+		}
+		if err := dbService.Installations.Create(installation); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_version_insert_during_restore_failure
+BEFORE INSERT ON versions
+BEGIN
+	SELECT RAISE(FAIL, 'version insert blocked');
+END
+`); err != nil {
+			t.Fatal(err)
+		}
+		activePath := filepath.Join(t.TempDir(), binary.Name)
+		if err := os.Mkdir(activePath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(activePath, "child"), []byte("new"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		snapshot := &activationSnapshot{path: activePath}
+
+		_, activationErr := persistActiveInstallation(
+			binary, installation, activePath, snapshot, dbService,
+		)
+		if activationErr == nil ||
+			!strings.Contains(activationErr.Error(), "version insert blocked") ||
+			!strings.Contains(activationErr.Error(), "failed to remove new active path") {
+			t.Fatalf("activation error = %v", activationErr)
+		}
+		var restoreFailure *activationRollbackFailure
+		if !errors.As(activationErr, &restoreFailure) {
+			t.Fatalf("activation error did not report rollback failure: %v", activationErr)
+		}
+
+		err := rollbackFailedInstallation(installation, dbService, activationErr)
+		if CanRemoveManagedInstallation(err) {
+			t.Fatal("payload removal should be disabled when filesystem rollback fails")
+		}
+		if _, err := dbService.Installations.Get(binary.ID, installation.Version); err != nil {
+			t.Fatalf("installation row was lost after rollback failure: %v", err)
+		}
+		if content, err := os.ReadFile(installation.InstalledPath); err != nil || string(content) != "selected" {
+			t.Fatalf("managed payload = %q, error = %v", content, err)
 		}
 	})
 
