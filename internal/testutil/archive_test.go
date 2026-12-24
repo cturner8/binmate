@@ -9,6 +9,13 @@ import (
 	"testing"
 )
 
+func TestArchiveEntryString(t *testing.T) {
+	entry := ArchiveEntry{Name: "bin/tool", Mode: 0o751}
+	if got, want := entry.String(), "bin/tool (-rwxr-x--x)"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+}
+
 func TestNewTarGz(t *testing.T) {
 	archivePath := NewTarGz(t,
 		ArchiveEntry{Name: "bin/tool", Body: []byte("binary"), Mode: 0o751},

@@ -4,9 +4,23 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 )
+
+type failingRequestBody struct {
+	readErr  error
+	closeErr error
+}
+
+func (body failingRequestBody) Read([]byte) (int, error) {
+	return 0, body.readErr
+}
+
+func (body failingRequestBody) Close() error {
+	return body.closeErr
+}
 
 func TestRecordingTransportReturnsQueuedResponses(t *testing.T) {
 	transport := NewRecordingTransport(
@@ -82,6 +96,62 @@ func TestRecordingTransportRejectsUnexpectedRequest(t *testing.T) {
 	if err == nil {
 		t.Fatal("unexpected request should fail")
 	}
+}
+
+func TestRecordingTransportDefaultsResponseMetadata(t *testing.T) {
+	transport := NewRecordingTransport(HTTPResponse{})
+	response, err := transport.RoundTrip(&http.Request{
+		Method: http.MethodGet,
+		URL:    mustParseRequestURL(t, "https://example.test/default"),
+		Header: make(http.Header),
+	})
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	if response.StatusCode != http.StatusOK || response.Status != "200 OK" {
+		t.Errorf("status = %d %q", response.StatusCode, response.Status)
+	}
+	if response.Header == nil {
+		t.Error("response header is nil")
+	}
+}
+
+func TestSnapshotRequestReportsBodyErrors(t *testing.T) {
+	readErr := errors.New("read failed")
+	request, err := http.NewRequest(
+		http.MethodPost,
+		"https://example.test/body",
+		failingRequestBody{readErr: readErr},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := snapshotRequest(request); !errors.Is(err, readErr) {
+		t.Errorf("read error = %v, want %v", err, readErr)
+	}
+
+	closeErr := errors.New("close failed")
+	request, err = http.NewRequest(
+		http.MethodPost,
+		"https://example.test/body",
+		failingRequestBody{readErr: io.EOF, closeErr: closeErr},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Body = failingRequestBody{readErr: io.EOF, closeErr: closeErr}
+	if _, err := snapshotRequest(request); !errors.Is(err, closeErr) {
+		t.Errorf("close error = %v, want %v", err, closeErr)
+	}
+}
+
+func mustParseRequestURL(t *testing.T, value string) *url.URL {
+	t.Helper()
+	parsed, err := url.Parse(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
 }
 
 func TestUseDefaultTransport(t *testing.T) {
