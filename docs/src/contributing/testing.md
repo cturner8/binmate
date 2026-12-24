@@ -31,7 +31,8 @@ filesystem locations.
 - Use `t.TempDir()` for files and databases.
 - Use `t.Setenv()` to isolate `HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, and
   `LOCALAPPDATA`.
-- Use `internal/testutil` for reusable archive, HTTP transport, and repository fixtures.
+- Use `internal/testutil` for reusable database, entity, platform environment, command,
+  archive, file, and HTTP fixtures.
 - Return errors and explicit Bubble Tea messages from fake service boundaries.
 - Do not make live GitHub API requests from unit tests.
 
@@ -40,4 +41,7 @@ filesystem locations.
 Coverage is prioritised by risk rather than by testing trivial helpers. Changes that affect
 providers, downloads, extraction, installation, version switching, configuration, or
 database state should include success and failure cases. The current reporting command uses
-a 90% overall minimum and also displays coverage for the highest-risk packages.
+a 90% overall minimum and also displays coverage for the highest-risk packages. New
+shared setup should be added to `internal/testutil` when the same fixture concept is
+used by multiple packages; package-specific state and assertions should remain with
+the tests that use them.
