@@ -136,7 +136,13 @@ func prepareActiveInstallation(binary *database.Binary, installation *database.I
 				return "", nil, fmt.Errorf("unable to compare installed version %s: %w", other.Version, compareErr)
 			}
 			if samePath {
-				return "", nil, fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
+				selectedAtDestination, compareErr := sameResolvedPath(targetInstallPath, installation.InstalledPath)
+				if compareErr != nil {
+					return "", nil, fmt.Errorf("unable to compare selected version: %w", compareErr)
+				}
+				if !selectedAtDestination {
+					return "", nil, fmt.Errorf("cannot activate version %s because it would overwrite in-place version %s", installation.Version, other.Version)
+				}
 			}
 		}
 	} else if targetErr == nil {
