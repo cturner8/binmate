@@ -244,3 +244,17 @@ func TestGenerateBinaryName(t *testing.T) {
 		})
 	}
 }
+
+func TestParseGitHubReleaseURLRejectsMalformedEscape(t *testing.T) {
+	if _, err := ParseGitHubReleaseURL("https://github.com/owner/repo/releases/download/v1/%zz"); err == nil {
+		t.Fatal("ParseGitHubReleaseURL accepted an invalid URL escape")
+	}
+}
+
+func TestGenerateBinaryIDWithOnlySeparators(t *testing.T) {
+	for _, value := range []string{"-", "_", "-_-"} {
+		if got := GenerateBinaryID(value); got != value {
+			t.Errorf("GenerateBinaryID(%q) = %q, want %q", value, got, value)
+		}
+	}
+}

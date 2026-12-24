@@ -13,12 +13,10 @@ import (
 
 func setupTestEnv(t *testing.T) (*repository.Service, *config.Config) {
 	dbService := testutil.NewRepositoryService(t)
-
 	cfg := &config.Config{
 		Version:  1,
 		Binaries: []config.Binary{},
 	}
-
 	return dbService, cfg
 }
 
@@ -158,5 +156,23 @@ func TestUpdateCommandSelectionIsMutuallyExclusive(t *testing.T) {
 	command.SetArgs([]string{"--binary", "tool", "--all"})
 	if err := command.Execute(); err == nil {
 		t.Fatal("binary and all flags should be mutually exclusive")
+	}
+}
+
+func TestUpdateCommandAllReportsListFailure(t *testing.T) {
+	service, cfg := setupTestEnv(t)
+	Config = cfg
+	DBService = service
+	t.Cleanup(func() {
+		Config = nil
+		DBService = nil
+	})
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	result := testutil.ExecuteCommand(t, NewCommand(), "--all")
+	if result.Err == nil || !strings.Contains(result.Err.Error(), "failed to list binaries") {
+		t.Errorf("update all error = %v", result.Err)
 	}
 }

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,6 +74,21 @@ func TestInitialize(t *testing.T) {
 		if err != nil {
 			t.Errorf("Index %s not found: %v", index, err)
 		}
+	}
+}
+
+func TestInitializeReportsOpenDatabaseFailure(t *testing.T) {
+	originalOpenDatabase := openDatabase
+	openDatabase = func(string) (*DB, error) {
+		return nil, fmt.Errorf("open blocked")
+	}
+	t.Cleanup(func() {
+		openDatabase = originalOpenDatabase
+	})
+
+	db, err := Initialize(filepath.Join(t.TempDir(), "database.db"))
+	if err == nil || db != nil || !strings.Contains(err.Error(), "failed to open database") {
+		t.Errorf("Initialize = %v, %v", db, err)
 	}
 }
 

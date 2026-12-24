@@ -2,6 +2,7 @@ package install
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -557,6 +558,116 @@ func TestGetLocalDataDirIgnoresEmptyXDGDataHome(t *testing.T) {
 	want := filepath.Join(home, ".local", "share")
 	if path != want {
 		t.Errorf("path = %q, want %q", path, want)
+	}
+}
+
+func TestExtractionHelpersReportDestinationFailures(t *testing.T) {
+	t.Run("raw create target", func(t *testing.T) {
+		source := testutil.NewExecutable(t, "source", "binary")
+		if err := extractRawBinary(source, t.TempDir()); err == nil || !strings.Contains(err.Error(), "create file") {
+			t.Errorf("extractRawBinary error = %v", err)
+		}
+	})
+
+	t.Run("raw open source", func(t *testing.T) {
+		missing := filepath.Join(t.TempDir(), "missing")
+		target := filepath.Join(t.TempDir(), "target")
+		if err := extractRawBinary(missing, target); err == nil || !strings.Contains(err.Error(), "open source") {
+			t.Errorf("extractRawBinary error = %v", err)
+		}
+	})
+
+	t.Run("raw copy source directory", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "target")
+		err := extractRawBinary(t.TempDir(), target)
+		if err == nil || !strings.Contains(err.Error(), "write file") {
+			t.Errorf("extractRawBinary error = %v", err)
+		}
+	})
+
+	t.Run("tar symlink", func(t *testing.T) {
+		header := &tar.Header{Name: "tool", Typeflag: tar.TypeSymlink, Linkname: "outside"}
+		if err := extractTarBinary(tar.NewReader(strings.NewReader("")), header, t.TempDir()); err == nil ||
+			!strings.Contains(err.Error(), "symlinks are not supported") {
+			t.Errorf("extractTarBinary error = %v", err)
+		}
+	})
+
+	t.Run("tar create target", func(t *testing.T) {
+		header := &tar.Header{Name: "tool", Typeflag: tar.TypeReg, Mode: 0o755}
+		err := extractTarBinary(tar.NewReader(strings.NewReader("")), header, t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "create file") {
+			t.Errorf("extractTarBinary error = %v", err)
+		}
+	})
+
+	t.Run("zip create target", func(t *testing.T) {
+		archive := testutil.NewZip(t, testutil.ArchiveEntry{Name: "tool", Body: []byte("binary"), Mode: 0o755})
+		reader, err := zip.OpenReader(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		err = extractZipBinary(reader.File[0], t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "create file") {
+			t.Errorf("extractZipBinary error = %v", err)
+		}
+	})
+}
+
+func TestManagedExtractionPathsRejectInvalidComponents(t *testing.T) {
+	environment := testutil.NewPlatformEnvironment(t)
+
+	for _, test := range []struct {
+		name     string
+		binaryID string
+		version  string
+	}{
+		{"invalid binary", "../tool", "v1"},
+		{"invalid version", "tool", "../v1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := getExtractPath(test.binaryID, test.version)
+			if err == nil {
+				t.Fatal("getExtractPath accepted invalid component")
+			}
+		})
+	}
+
+	blocker := filepath.Join(environment.Data, "binmate")
+	if err := os.WriteFile(blocker, []byte("file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := getExtractPath("tool", "v1"); err == nil {
+		t.Fatal("getExtractPath accepted a file as the managed root")
+	}
+}
+
+func TestRawExtractionReportsDirectoryFailures(t *testing.T) {
+	source := testutil.NewExecutable(t, "source", "binary")
+	destinationFile := testutil.WriteFile(t, "destination", []byte("file"), 0o644)
+	_, err := extractRaw(source, destinationFile, "tool")
+	if err == nil || !strings.Contains(err.Error(), "create destination") {
+		t.Errorf("extractRaw error = %v", err)
+	}
+
+	destination := t.TempDir()
+	target := filepath.Join(destination, "tool")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err = extractRaw(source, destination, "tool")
+	if err == nil || !strings.Contains(err.Error(), "create file") {
+		t.Errorf("extractRaw error = %v", err)
+	}
+}
+
+func TestExtractAssetRejectsInvalidManagedComponents(t *testing.T) {
+	testutil.NewPlatformEnvironment(t)
+	source := testutil.NewExecutable(t, "download", "binary")
+	binary := &database.Binary{UserID: "../tool", Name: "tool", Format: "raw"}
+	if _, err := ExtractAsset(source, binary, "v1"); err == nil {
+		t.Fatal("ExtractAsset accepted invalid binary ID")
 	}
 }
 

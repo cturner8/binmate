@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -142,4 +143,35 @@ func TestVersionFlagBypassesDatabaseLifecycle(t *testing.T) {
 		t.Error("version-only invocation initialised the database service")
 	}
 	rootCmd.PersistentPostRun(rootCmd, nil)
+}
+
+func TestExecuteReturnsAfterSuccessfulCommand(t *testing.T) {
+	previousArgs := os.Args
+	rootCmd.SetArgs([]string{"--version"})
+	t.Cleanup(func() {
+		os.Args = previousArgs
+		rootCmd.SetArgs(nil)
+	})
+
+	var output bytes.Buffer
+	rootCmd.SetOut(&output)
+	Execute()
+	if output.Len() == 0 {
+		t.Error("Execute did not run the version command")
+	}
+}
+
+func TestExecuteExitsOnCommandFailure(t *testing.T) {
+	if os.Getenv("BINMATE_TEST_EXECUTE_FAILURE") == "1" {
+		rootCmd.SetArgs([]string{"--invalid-flag"})
+		Execute()
+		return
+	}
+
+	command := exec.Command(os.Args[0], "-test.run=^TestExecuteExitsOnCommandFailure$")
+	command.Env = append(os.Environ(), "BINMATE_TEST_EXECUTE_FAILURE=1")
+	err := command.Run()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+		t.Errorf("Execute exit = %v, want status 1", err)
+	}
 }

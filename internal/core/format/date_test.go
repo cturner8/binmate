@@ -71,6 +71,25 @@ func TestGetDefaultDateFormat(t *testing.T) {
 	}
 }
 
+func TestGetDefaultDateFormatUsesEnvironmentLocale(t *testing.T) {
+	t.Setenv("LANG", "")
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_TIME", "")
+
+	t.Run("European", func(t *testing.T) {
+		t.Setenv("LC_TIME", "en_GB.UTF-8")
+		if got := GetDefaultDateFormat(); got != "02/01/2006 15:04" {
+			t.Errorf("European format = %q", got)
+		}
+	})
+	t.Run("US", func(t *testing.T) {
+		t.Setenv("LC_TIME", "en_US.UTF-8")
+		if got := GetDefaultDateFormat(); got != "01/02/2006 15:04" {
+			t.Errorf("US format = %q", got)
+		}
+	})
+}
+
 func TestIsEuropeanLocale(t *testing.T) {
 	tests := []struct {
 		name   string

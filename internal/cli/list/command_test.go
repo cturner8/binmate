@@ -13,12 +13,10 @@ import (
 
 func setupTestEnv(t *testing.T) (*repository.Service, *config.Config) {
 	dbService := testutil.NewRepositoryService(t)
-
 	cfg := &config.Config{
 		Version:  1,
 		Binaries: []config.Binary{},
 	}
-
 	return dbService, cfg
 }
 
@@ -120,5 +118,23 @@ func TestListCommand_Help(t *testing.T) {
 	output := buf.String()
 	if !strings.Contains(output, "List") {
 		t.Error("Help output missing expected text")
+	}
+}
+
+func TestListCommandReportsDatabaseFailure(t *testing.T) {
+	service, cfg := setupTestEnv(t)
+	DBService = service
+	Config = cfg
+	t.Cleanup(func() {
+		DBService = nil
+		Config = nil
+	})
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	result := testutil.ExecuteCommand(t, NewCommand())
+	if result.Err == nil || !strings.Contains(result.Err.Error(), "failed to list binaries") {
+		t.Errorf("list error = %v", result.Err)
 	}
 }

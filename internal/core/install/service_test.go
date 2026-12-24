@@ -68,6 +68,62 @@ func TestInstallBinary_UnsupportedProvider(t *testing.T) {
 	}
 }
 
+func TestInstallBinaryRejectsInvalidBinaryName(t *testing.T) {
+	service := setupTestDB(t)
+	binary := &database.Binary{
+		UserID:       "invalid",
+		Name:         "../tool",
+		Provider:     "github",
+		ProviderPath: "owner/repo",
+		Format:       ".tar.gz",
+	}
+	if err := service.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := InstallBinary(binary.UserID, "v1", service)
+	if err == nil || !strings.Contains(err.Error(), "invalid binary name") {
+		t.Errorf("InstallBinary error = %v", err)
+	}
+}
+
+func TestInstallBinaryReportsAuthenticationAndDownloadFailures(t *testing.T) {
+	t.Run("authentication", func(t *testing.T) {
+		service := setupTestDB(t)
+		binary := createTestBinary(t, service, "authenticated")
+		binary.Authenticated = true
+		if err := service.Binaries.Update(binary); err != nil {
+			t.Fatal(err)
+		}
+		testutil.ClearGitHubAuth(t)
+		t.Setenv("BINMATE_GITHUB_ASKPASS", filepath.Join(t.TempDir(), "missing-askpass"))
+
+		_, err := InstallBinary(binary.UserID, "v1", service)
+		if err == nil || !strings.Contains(err.Error(), "failed to create HTTP client") {
+			t.Errorf("InstallBinary error = %v", err)
+		}
+	})
+
+	t.Run("download", func(t *testing.T) {
+		service := setupTestDB(t)
+		binary := createTestBinary(t, service, "download-failure")
+		_, _, release := installArchiveFixture(t, "v1", binary.Name)
+		useInstallTransport(t,
+			testutil.HTTPResponse{
+				Header: http.Header{"Content-Type": []string{"application/json"}},
+				Body:   release,
+			},
+			testutil.HTTPResponse{Err: errors.New("download unavailable")},
+		)
+
+		_, err := InstallBinary(binary.UserID, "v1", service)
+		if err == nil || !strings.Contains(err.Error(), "download failed") ||
+			!strings.Contains(err.Error(), "download unavailable") {
+			t.Errorf("InstallBinary error = %v", err)
+		}
+	})
+}
+
 func TestInstallBinary_FetchFails(t *testing.T) {
 	dbService := setupTestDB(t)
 
@@ -555,22 +611,7 @@ func useInstallTransport(t *testing.T, responses ...testutil.HTTPResponse) *test
 
 func newInstallEnvironment(t *testing.T) string {
 	t.Helper()
-
-	root := t.TempDir()
-	home := filepath.Join(root, "home")
-	data := filepath.Join(root, "data")
-	cache := filepath.Join(root, "cache")
-	for _, path := range []string{home, data, cache} {
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			t.Fatalf("create install environment %q: %v", path, err)
-		}
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_DATA_HOME", data)
-	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("LOCALAPPDATA", cache)
-	return root
+	return testutil.NewPlatformEnvironment(t).Root
 }
 
 func installArchiveFixture(t *testing.T, version, binaryName string) ([]byte, string, []byte) {
