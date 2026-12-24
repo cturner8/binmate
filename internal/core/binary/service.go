@@ -1,6 +1,7 @@
 package binary
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"cturner8/binmate/internal/core/crypto"
+	"cturner8/binmate/internal/core/managedpath"
 	urlPkg "cturner8/binmate/internal/core/url"
 	v "cturner8/binmate/internal/core/version"
 	"cturner8/binmate/internal/database"
@@ -81,6 +83,8 @@ func RemoveBinary(binaryID string, dbService *repository.Service, removeFiles bo
 
 	// Delete physical files and symlinks if requested
 	if removeFiles {
+		var cleanupErrors []error
+
 		// Get the active version to find the symlink path
 		version, err := dbService.Versions.Get(binary.ID)
 		if err == nil {
@@ -89,7 +93,7 @@ func RemoveBinary(binaryID string, dbService *repository.Service, removeFiles bo
 				if err := os.Remove(version.SymlinkPath); err != nil {
 					// Log warning but continue - symlink may have been manually deleted
 					if !os.IsNotExist(err) {
-						log.Printf("Warning: failed to remove symlink %s: %v", version.SymlinkPath, err)
+						cleanupErrors = append(cleanupErrors, fmt.Errorf("failed to remove symlink %s: %w", version.SymlinkPath, err))
 					}
 				} else {
 					log.Printf("Removed symlink: %s", version.SymlinkPath)
@@ -103,12 +107,16 @@ func RemoveBinary(binaryID string, dbService *repository.Service, removeFiles bo
 				if err := os.RemoveAll(inst.InstalledPath); err != nil {
 					// Log warning but continue - files may have been manually deleted
 					if !os.IsNotExist(err) {
-						log.Printf("Warning: failed to remove installation at %s: %v", inst.InstalledPath, err)
+						cleanupErrors = append(cleanupErrors, fmt.Errorf("failed to remove installation at %s: %w", inst.InstalledPath, err))
 					}
 				} else {
 					log.Printf("Removed installation: %s", inst.InstalledPath)
 				}
 			}
+		}
+
+		if err := errors.Join(cleanupErrors...); err != nil {
+			return fmt.Errorf("failed to remove binary files: %w", err)
 		}
 	}
 
@@ -145,7 +153,17 @@ func ImportBinary(path string, name string, dbService *repository.Service) (*dat
 // version: explicit version string (optional, auto-extracted from URL or auto-generated)
 // authenticated: whether to use GitHub token authentication
 // keepLocation: whether to keep the binary in its original location
-func ImportBinaryWithOptions(path string, name string, url string, version string, authenticated bool, keepLocation bool, dbService *repository.Service) (*database.Binary, error) {
+func ImportBinaryWithOptions(path string, name string, url string, version string, authenticated bool, keepLocation bool, dbService *repository.Service) (binaryResult *database.Binary, err error) {
+	managedDir := ""
+	defer func() {
+		if managedDir == "" || err == nil {
+			return
+		}
+		if cleanupErr := os.RemoveAll(managedDir); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr))
+		}
+	}()
+
 	// 1. Parse URL first if provided to extract name, version, and other metadata
 	var provider, providerPath, format, binaryID string
 	if url != "" {
@@ -238,6 +256,9 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 		installedPath = path
 		log.Printf("Using original location: %s", installedPath)
 	} else {
+		if _, err := managedpath.Component(name); err != nil {
+			return nil, fmt.Errorf("invalid binary name: %w", err)
+		}
 		// Copy to managed location
 		destDir, err := getManagedPath(binaryID, version)
 		if err != nil {
@@ -245,8 +266,19 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 		}
 
 		// Create destination directory
-		if err := os.MkdirAll(destDir, 0755); err != nil {
+		if err := os.Mkdir(destDir, 0o755); err != nil {
+			if !os.IsExist(err) {
+				return nil, fmt.Errorf("failed to create destination directory: %w", err)
+			}
+		} else {
+			managedDir = destDir
+		}
+		destInfo, err := os.Lstat(destDir)
+		if err != nil {
 			return nil, fmt.Errorf("failed to create destination directory: %w", err)
+		}
+		if destInfo.Mode()&os.ModeSymlink != 0 || !destInfo.IsDir() {
+			return nil, fmt.Errorf("failed to create destination directory: path is not a directory")
 		}
 
 		installedPath = filepath.Join(destDir, name)
@@ -310,26 +342,39 @@ func ImportBinaryWithOptions(path string, name string, url string, version strin
 	// 10. Create symlink unless importing with keepLocation
 	symlinkPath := ""
 	if keepLocation {
-		installation.InstalledPath, err = v.ResolveInstallationPath(installation.InstalledPath)
+		installation.InstalledPath, err = v.AbsoluteInstallationPath(installation.InstalledPath)
 		if err != nil {
-			return nil, fmt.Errorf("failed to resolve installation path: %w", err)
+			return nil, fmt.Errorf("failed to make installation path absolute: %w", err)
 		}
 		if err := dbService.Installations.Create(installation); err != nil {
 			return nil, fmt.Errorf("failed to save installation: %w", err)
 		}
 		log.Printf("Skipping symlink creation for keep-location import: %s", installedPath)
 	} else {
-		symlinkPath, err = v.CreateAndActivateInstallation(binary, installation, dbService)
+		_, err = v.CreateAndActivateInstallation(binary, installation, dbService)
 		if err != nil {
+			if !v.CanRemoveManagedInstallation(err) {
+				managedDir = ""
+			}
 			return nil, err
 		}
 	}
 
-	// 11. Update active version
-	if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
-		return nil, fmt.Errorf("failed to save version: %w", err)
+	// 11. Record keep-location imports as active without changing the filesystem.
+	if keepLocation {
+		if err := dbService.Versions.Set(binary.ID, installation.ID, symlinkPath); err != nil {
+			versionErr := fmt.Errorf("failed to save version: %w", err)
+			if deleteErr := dbService.Installations.Delete(installation.ID); deleteErr != nil {
+				return nil, errors.Join(
+					versionErr,
+					fmt.Errorf("failed to remove unactivated installation: %w", deleteErr),
+				)
+			}
+			return nil, versionErr
+		}
 	}
 
+	managedDir = ""
 	log.Printf("Successfully imported %s version %s", binaryID, version)
 	return binary, nil
 }
@@ -341,8 +386,8 @@ func getManagedPath(binaryID string, version string) (string, error) {
 		return "", fmt.Errorf("unable to locate data directory: %w", err)
 	}
 
-	destDir := filepath.Join(baseDir, "binmate", "versions", binaryID, version)
-	return destDir, nil
+	managedRoot := filepath.Join(baseDir, "binmate", "versions")
+	return managedpath.VersionDirectory(managedRoot, binaryID, version)
 }
 
 // getLocalDataDir returns the local data directory

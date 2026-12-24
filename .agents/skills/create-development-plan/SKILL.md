@@ -1,14 +1,16 @@
 ---
 name: create-development-plan
 description: Plan binmate issue work, define end-to-end expectations, and prepare TDD test placeholders while leaving production implementation to the developer. Plans are not executed by default.
+disable-model-invocation: true
 ---
 
 # Binmate AI-Assisted Development Workflow
 
-Use this skill when a developer asks for help with a new or existing issue in `cturner8/binmate`. The AI's role is to understand the request, produce an implementation-ready plan, and help specify expected behaviour through tests. The developer owns production implementation and all engineering decisions.
+Use this skill **only** when a developer asks for help with a new or existing issue in `cturner8/binmate`, **it should not be used for day-to-day work, unless the developer explicitly invokes it**. The AI's role is to understand the request, produce an implementation-ready plan, and help specify expected behaviour through tests. The developer owns production implementation and all engineering decisions.
 
 ## Non-negotiable default: plan, then stop
 
+- Always use the GitHub MCP when available for github related operations (e.g. get issue, get PR etc.). Use the GitHub CLI as a fallback only when the developer explicitly allows.
 - Treat issue work as **planning-only** unless the developer explicitly asks to proceed with a specific next step.
 - Do not execute the plan, modify files, create branches, commit, open pull requests, or run commands that change repository state just because an issue or plan was provided.
 - End the planning response with a clear stop point and ask whether the developer wants the test placeholders prepared. Never interpret silence, a request to "look into" an issue, or approval of the plan as permission to implement it.

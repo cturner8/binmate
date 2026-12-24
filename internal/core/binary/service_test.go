@@ -274,6 +274,185 @@ func TestImportBinaryPreservesInPlaceInstallation(t *testing.T) {
 	}
 }
 
+func TestImportBinaryCleansManagedPayloadAfterActivationFailure(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{
+		UserID:      "tool",
+		Name:        "tool",
+		Provider:    "local",
+		Format:      "binary",
+		InstallPath: &installPath,
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	inPlacePath := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(inPlacePath, []byte("in-place"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: inPlacePath}
+	if err := dbService.Installations.Create(previous); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(source, []byte("managed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v2", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "overwrite in-place") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	managedDir, err := getManagedPath(binary.UserID, "v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(managedDir); !os.IsNotExist(err) {
+		t.Fatalf("managed payload directory remains: %v", err)
+	}
+}
+
+func TestImportBinaryPreservesManagedPayloadWhenRollbackFails(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{
+		UserID:      "tool",
+		Name:        "tool",
+		Provider:    "local",
+		Format:      "binary",
+		InstallPath: &installPath,
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	inPlacePath := filepath.Join(installPath, binary.Name)
+	if err := os.WriteFile(inPlacePath, []byte("in-place"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previous := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: inPlacePath}
+	if err := dbService.Installations.Create(previous); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_import_installation_rollback
+BEFORE DELETE ON installations
+WHEN OLD.version = 'v2'
+BEGIN
+	SELECT RAISE(FAIL, 'installation delete blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(source, []byte("managed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v2", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "installation delete blocked") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	installation, err := dbService.Installations.Get(binary.ID, "v2")
+	if err != nil {
+		t.Fatalf("installation row was lost: %v", err)
+	}
+	if content, err := os.ReadFile(installation.InstalledPath); err != nil || string(content) != "managed" {
+		t.Fatalf("managed payload = %q, error = %v", content, err)
+	}
+}
+
+func TestImportBinaryPreservesPreExistingManagedDirectoryAfterActivationFailure(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	installPath := t.TempDir()
+	binary := &database.Binary{
+		UserID:      "tool",
+		Name:        "tool",
+		Provider:    "local",
+		Format:      "binary",
+		InstallPath: &installPath,
+	}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	managedDir, err := getManagedPath(binary.UserID, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(managedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(managedDir, "keep")
+	if err := os.WriteFile(sentinel, []byte("existing"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_import_version_insert
+BEFORE INSERT ON versions
+BEGIN
+	SELECT RAISE(FAIL, 'version insert blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), binary.Name)
+	if err := os.WriteFile(source, []byte("managed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = ImportBinaryWithOptions(source, "tool", "", "v1", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "version insert blocked") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "existing" {
+		t.Fatalf("pre-existing managed content = %q, error = %v", content, err)
+	}
+	if _, err := dbService.Installations.Get(binary.ID, "v1"); err != database.ErrNotFound {
+		t.Fatalf("rolled back installation error = %v", err)
+	}
+}
+
+func TestImportBinaryCleansPayloadWhenBinaryCreationFails(t *testing.T) {
+	dbService := setupTestDB(t)
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_binary_insert
+BEFORE INSERT ON binaries
+BEGIN
+	SELECT RAISE(FAIL, 'binary insert blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v1", false, false, dbService)
+	if err == nil || !strings.Contains(err.Error(), "binary insert blocked") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	managedDir, err := getManagedPath("tool", "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(managedDir); !os.IsNotExist(err) {
+		t.Fatalf("managed payload directory remains: %v", err)
+	}
+}
+
 func TestImportBinaryInstallationWriteFailurePreservesActiveLink(t *testing.T) {
 	dbService := setupTestDB(t)
 	dataHome := t.TempDir()
@@ -341,6 +520,38 @@ END
 	}
 	if active.InstallationID != previous.ID {
 		t.Errorf("active installation = %d, want %d", active.InstallationID, previous.ID)
+	}
+}
+
+func TestKeepLocationVersionWriteFailurePreservesSource(t *testing.T) {
+	dbService := setupTestDB(t)
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.DB.Exec(`
+CREATE TRIGGER prevent_version_insert
+BEFORE INSERT ON versions
+BEGIN
+	SELECT RAISE(FAIL, 'version insert blocked');
+END
+`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ImportBinaryWithOptions(source, "tool", "", "v1", false, true, dbService)
+	if err == nil || !strings.Contains(err.Error(), "version insert blocked") {
+		t.Fatalf("ImportBinaryWithOptions error = %v", err)
+	}
+	if content, err := os.ReadFile(source); err != nil || string(content) != "binary" {
+		t.Fatalf("source = %q, error = %v", content, err)
+	}
+	binary, err := dbService.Binaries.GetByUserID("tool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dbService.Installations.Get(binary.ID, "v1"); err != database.ErrNotFound {
+		t.Fatalf("installation error = %v, want not found", err)
 	}
 }
 
@@ -437,6 +648,40 @@ func TestImportBinaryWithOptions_KeepLocation(t *testing.T) {
 
 	if activeVersion.SymlinkPath != "" {
 		t.Errorf("Expected empty symlink path for keep-location import, got %q", activeVersion.SymlinkPath)
+	}
+}
+
+func TestRemoveKeepLocationImportRemovesOriginalSymlink(t *testing.T) {
+	dbService := setupTestDB(t)
+	vendorPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(vendorPath, []byte("vendor binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	importedPath := filepath.Join(t.TempDir(), "tool")
+	if err := os.Symlink(vendorPath, importedPath); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	binary, err := ImportBinaryWithOptions(importedPath, "tool", "", "v1", false, true, dbService)
+	if err != nil {
+		t.Fatalf("ImportBinaryWithOptions: %v", err)
+	}
+	installation, err := dbService.Installations.Get(binary.ID, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installation.InstalledPath != importedPath {
+		t.Fatalf("installed path = %q, want original symlink %q", installation.InstalledPath, importedPath)
+	}
+
+	if err := RemoveBinary(binary.UserID, dbService, true); err != nil {
+		t.Fatalf("RemoveBinary: %v", err)
+	}
+	if _, err := os.Lstat(importedPath); !os.IsNotExist(err) {
+		t.Errorf("imported symlink still exists or cannot be inspected: %v", err)
+	}
+	if content, err := os.ReadFile(vendorPath); err != nil || string(content) != "vendor binary" {
+		t.Errorf("vendor binary = %q, error = %v", content, err)
 	}
 }
 
@@ -677,6 +922,46 @@ func TestRemoveBinaryWithHardLinkedDestination(t *testing.T) {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Errorf("path %q still exists or cannot be inspected: %v", path, err)
 		}
+	}
+}
+
+func TestRemoveBinaryWithFilesPreservesMetadataAfterCleanupFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix directory permissions")
+	}
+	dbService := setupTestDB(t)
+	binary := &database.Binary{UserID: "tool", Name: "tool", Provider: "local", Format: "binary"}
+	if err := dbService.Binaries.Create(binary); err != nil {
+		t.Fatal(err)
+	}
+	lockedDirectory := filepath.Join(t.TempDir(), "locked")
+	if err := os.Mkdir(lockedDirectory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installedPath := filepath.Join(lockedDirectory, "tool")
+	if err := os.WriteFile(installedPath, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installation := &database.Installation{BinaryID: binary.ID, Version: "v1", InstalledPath: installedPath}
+	if err := dbService.Installations.Create(installation); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(lockedDirectory, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(lockedDirectory, 0o755)
+	})
+
+	err := RemoveBinary(binary.UserID, dbService, true)
+	if err == nil || !strings.Contains(err.Error(), "failed to remove binary files") {
+		t.Fatalf("RemoveBinary error = %v", err)
+	}
+	if _, err := os.Stat(installedPath); err != nil {
+		t.Fatalf("installation was unexpectedly removed: %v", err)
+	}
+	if _, err := dbService.Binaries.GetByUserID(binary.UserID); err != nil {
+		t.Fatalf("binary metadata was removed after cleanup failure: %v", err)
 	}
 }
 
@@ -1011,8 +1296,42 @@ func TestImportBinaryReportsManagedPathFailure(t *testing.T) {
 		t.Fatalf("write source: %v", err)
 	}
 	_, err := ImportBinary(sourcePath, "tool", setupTestDB(t))
-	if err == nil || !strings.Contains(err.Error(), "failed to create destination directory") {
+	if err == nil || !strings.Contains(err.Error(), "failed to determine managed path") {
 		t.Errorf("managed path failure = %v", err)
+	}
+}
+
+func TestImportBinaryRejectsUnsafeManagedComponents(t *testing.T) {
+	dataHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	source := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(source, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(dataHome, "outside")
+	if err := os.Mkdir(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(outside, "keep")
+	if err := os.WriteFile(marker, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name    string
+		version string
+	}{
+		{name: "tool", version: "../../outside"},
+		{name: "../tool", version: "v1"},
+	} {
+		_, err := ImportBinaryWithOptions(source, test.name, "", test.version, false, false, setupTestDB(t))
+		if err == nil || !strings.Contains(err.Error(), "invalid path component") {
+			t.Errorf("import error for name %q version %q = %v", test.name, test.version, err)
+		}
+	}
+	if content, err := os.ReadFile(marker); err != nil || string(content) != "keep" {
+		t.Fatalf("outside marker = %q, error = %v", content, err)
 	}
 }
 

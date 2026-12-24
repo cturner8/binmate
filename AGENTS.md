@@ -4,6 +4,10 @@ binmate is a cross-platform Go application for installing, updating, importing, 
 switching command-line binaries from GitHub releases. It exposes both Cobra commands and
 a Bubble Tea TUI over the same core and persistence layers.
 
+## Workflow
+
+- Use the GitHub MCP whenever available for GitHub related operations. 
+
 ## Build and validation commands
 
 Run Go commands from the repository root. The required Go version is defined by `go.mod`.

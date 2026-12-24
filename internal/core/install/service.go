@@ -1,12 +1,14 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
 	"cturner8/binmate/internal/core/crypto"
+	"cturner8/binmate/internal/core/managedpath"
 	v "cturner8/binmate/internal/core/version"
 	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
@@ -21,7 +23,17 @@ type InstallBinaryResult struct {
 }
 
 // InstallBinary installs a specific version of a binary
-func InstallBinary(binaryID string, version string, dbService *repository.Service) (*InstallBinaryResult, error) {
+func InstallBinary(binaryID string, version string, dbService *repository.Service) (result *InstallBinaryResult, err error) {
+	managedDir := ""
+	defer func() {
+		if managedDir == "" || err == nil {
+			return
+		}
+		if cleanupErr := os.RemoveAll(managedDir); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to remove unactivated installation files: %w", cleanupErr))
+		}
+	}()
+
 	// Get the binary configuration
 	binaryConfig, err := dbService.Binaries.GetByUserID(binaryID)
 	if err != nil {
@@ -30,6 +42,9 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 
 	if binaryConfig.Provider != "github" {
 		return nil, fmt.Errorf("only github provider is currently supported")
+	}
+	if _, err := managedpath.Component(binaryConfig.Name); err != nil {
+		return nil, fmt.Errorf("invalid binary name: %w", err)
 	}
 
 	// Create HTTP client for this binary (authenticated if required)
@@ -86,6 +101,17 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 	}
 
 	// Extract the asset
+	extractDir, pathErr := getExtractPath(binaryConfig.UserID, resolvedVersion)
+	if pathErr != nil {
+		return nil, fmt.Errorf("failed to determine extraction directory: %w", pathErr)
+	}
+	if mkdirErr := os.Mkdir(extractDir, 0o755); mkdirErr != nil {
+		if !os.IsExist(mkdirErr) {
+			return nil, fmt.Errorf("failed to create extraction directory: %w", mkdirErr)
+		}
+	} else {
+		managedDir = extractDir
+	}
 	destPath, err := ExtractAsset(downloadPath, binaryConfig, resolvedVersion)
 	if err != nil {
 		return nil, fmt.Errorf("extraction failed: %w", err)
@@ -118,15 +144,13 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 	}
 
 	// Persist the installation before changing the active executable.
-	symlinkPath, err := v.CreateAndActivateInstallation(binaryConfig, installation, dbService)
-	if err != nil {
+	if _, err := v.CreateAndActivateInstallation(binaryConfig, installation, dbService); err != nil {
+		if !v.CanRemoveManagedInstallation(err) {
+			managedDir = ""
+		}
 		return nil, err
 	}
-
-	// Update active version
-	if err := dbService.Versions.Set(binaryConfig.ID, installation.ID, symlinkPath); err != nil {
-		return nil, fmt.Errorf("failed to save version: %w", err)
-	}
+	managedDir = ""
 
 	log.Printf("Successfully installed %s version %s", binaryID, resolvedVersion)
 

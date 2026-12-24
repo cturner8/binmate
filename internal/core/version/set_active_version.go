@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"cturner8/binmate/internal/core/managedpath"
 )
 
 func SetActiveVersion(versionPath string, initialInstallPath string, binaryName string, alias *string) (string, error) {
@@ -20,11 +22,15 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	if err != nil {
 		return "", fmt.Errorf("unable to create install path: %s", err)
 	}
+	installPath, err = ResolveInstallationPath(installPath)
+	if err != nil {
+		return "", fmt.Errorf("unable to resolve install path: %w", err)
+	}
 
 	// Use alias if provided, otherwise use binary name
-	symlinkName := binaryName
-	if alias != nil && *alias != "" {
-		symlinkName = *alias
+	symlinkName, err := activeBinaryName(binaryName, alias)
+	if err != nil {
+		return "", err
 	}
 
 	targetInstallPath := filepath.Join(installPath, symlinkName)
@@ -44,6 +50,12 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	// Remove existing symlink/file if present
 	info, err := os.Lstat(targetInstallPath)
 	if err == nil {
+		if info.IsDir() {
+			return "", fmt.Errorf("install path is a directory: %s", targetInstallPath)
+		}
+		if info.Mode()&os.ModeSymlink == 0 && !info.Mode().IsRegular() {
+			return "", fmt.Errorf("install path is not a regular file or symlink: %s", targetInstallPath)
+		}
 		targetInfo, statErr := os.Stat(targetInstallPath)
 		if statErr == nil && os.SameFile(versionInfo, targetInfo) {
 			samePath, pathErr := sameResolvedPath(versionPath, targetInstallPath)
@@ -77,9 +89,26 @@ func SetActiveVersion(versionPath string, initialInstallPath string, binaryName 
 	return targetInstallPath, nil
 }
 
+func activeBinaryName(binaryName string, alias *string) (string, error) {
+	name := binaryName
+	if alias != nil && *alias != "" {
+		name = *alias
+	}
+	name, err := managedpath.Component(name)
+	if err != nil {
+		return "", fmt.Errorf("invalid active binary name: %w", err)
+	}
+	return name, nil
+}
+
+// AbsoluteInstallationPath returns a stable absolute path without resolving symlinks.
+func AbsoluteInstallationPath(path string) (string, error) {
+	return absolutePathPreservingComponents(path)
+}
+
 // ResolveInstallationPath returns a stable absolute path with symlinks resolved.
 func ResolveInstallationPath(path string) (string, error) {
-	path, err := absolutePathPreservingComponents(path)
+	path, err := AbsoluteInstallationPath(path)
 	if err != nil {
 		return "", err
 	}
