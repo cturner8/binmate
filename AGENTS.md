@@ -1,4 +1,4 @@
-# Copilot Instructions for binmate
+# Agent Instructions for binmate
 
 binmate is a cross-platform Go application for installing, updating, importing, and
 switching command-line binaries from GitHub releases. It exposes both Cobra commands and
