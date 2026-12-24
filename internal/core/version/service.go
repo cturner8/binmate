@@ -186,6 +186,24 @@ func prepareActiveInstallation(binary *database.Binary, installation *database.I
 		}
 	}
 
+	if targetErr == nil && targetInfo.Mode().IsRegular() {
+		selectedInfo, statErr := os.Stat(installation.InstalledPath)
+		if statErr != nil {
+			return "", nil, fmt.Errorf("unable to inspect selected version: %w", statErr)
+		}
+		if os.SameFile(targetInfo, selectedInfo) {
+			samePath, compareErr := sameResolvedPath(targetInstallPath, installation.InstalledPath)
+			if compareErr != nil {
+				return "", nil, fmt.Errorf("unable to compare selected version: %w", compareErr)
+			}
+			symlinkPath := targetInstallPath
+			if samePath {
+				symlinkPath = ""
+			}
+			return symlinkPath, &activationSnapshot{path: targetInstallPath, unchanged: true}, nil
+		}
+	}
+
 	snapshot, err := captureActivationSnapshot(targetInstallPath)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to preserve current install path: %w", err)
