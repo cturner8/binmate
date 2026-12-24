@@ -107,3 +107,22 @@ func TestImportCommandValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestImportCommandReportsAssociatedGitHubBinary(t *testing.T) {
+	DBService = testutil.NewRepositoryService(t)
+	Config = &config.Config{}
+	t.Cleanup(func() {
+		DBService = nil
+		Config = nil
+	})
+	source := testutil.NewExecutable(t, "tool", "#!/bin/sh\necho tool\n")
+	url := "https://github.com/owner/repo/releases/download/v1.0.0/tool_linux_amd64.tar.gz"
+
+	result := testutil.ExecuteCommand(t, NewCommand(), source, "--url", url)
+	if result.Err != nil {
+		t.Fatalf("import command: %v", result.Err)
+	}
+	if !strings.Contains(string(result.Output), "associated with GitHub repository") {
+		t.Errorf("output = %q", result.Output)
+	}
+}

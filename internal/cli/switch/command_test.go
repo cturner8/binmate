@@ -6,18 +6,17 @@ import (
 	"testing"
 
 	"cturner8/binmate/internal/core/config"
+	"cturner8/binmate/internal/database"
 	"cturner8/binmate/internal/database/repository"
 	"cturner8/binmate/internal/testutil"
 )
 
 func setupTestEnv(t *testing.T) (*repository.Service, *config.Config) {
 	dbService := testutil.NewRepositoryService(t)
-
 	cfg := &config.Config{
 		Version:  1,
 		Binaries: []config.Binary{},
 	}
-
 	return dbService, cfg
 }
 
@@ -119,5 +118,35 @@ func TestSwitchCommand_Help(t *testing.T) {
 	}
 	if !strings.Contains(output, "-v, --version") {
 		t.Error("Help output missing version flag")
+	}
+}
+
+func TestSwitchCommandSuccess(t *testing.T) {
+	service := testutil.NewRepositoryService(t)
+	installPath := t.TempDir()
+	binary := testutil.NewBinary(t, service, func(binary *database.Binary) {
+		binary.UserID = "tool"
+		binary.Name = "tool"
+		binary.InstallPath = &installPath
+	})
+	installation := testutil.NewInstallation(t, service, binary, nil)
+	Config = &config.Config{}
+	DBService = service
+	t.Cleanup(func() {
+		Config = nil
+		DBService = nil
+	})
+
+	result := testutil.ExecuteCommand(
+		t,
+		NewCommand(),
+		"--binary", binary.UserID,
+		"--version", installation.Version,
+	)
+	if result.Err != nil {
+		t.Fatalf("switch command: %v", result.Err)
+	}
+	if output := string(result.Output); !strings.Contains(output, "Switched tool") {
+		t.Errorf("output = %q", output)
 	}
 }

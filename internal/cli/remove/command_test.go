@@ -13,12 +13,10 @@ import (
 
 func setupTestEnv(t *testing.T) (*repository.Service, *config.Config) {
 	dbService := testutil.NewRepositoryService(t)
-
 	cfg := &config.Config{
 		Version:  1,
 		Binaries: []config.Binary{},
 	}
-
 	return dbService, cfg
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"cturner8/binmate/internal/database"
+	"cturner8/binmate/internal/testutil"
 )
 
 // writeScript writes a shell script that echoes token to a temp file and makes it executable.
@@ -26,9 +27,7 @@ func writeScript(t *testing.T, token string) string {
 // clearAuthEnv unsets all authentication-related environment variables.
 func clearAuthEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"BINMATE_GITHUB_TOKEN", "GITHUB_TOKEN", "BINMATE_GITHUB_ASKPASS", "GITHUB_ASKPASS"} {
-		t.Setenv(key, "")
-	}
+	testutil.ClearGitHubAuth(t)
 }
 
 func TestResolveAskpass(t *testing.T) {

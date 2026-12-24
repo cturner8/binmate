@@ -72,6 +72,17 @@ func TestGetDefaultDBPath(t *testing.T) {
 	}
 }
 
+func TestGetDefaultDBPathReportsMissingHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports cache-directory errors through LOCALAPPDATA")
+	}
+	t.Setenv("HOME", "")
+	_, err := GetDefaultDBPath()
+	if err == nil || !strings.Contains(err.Error(), "failed to get home directory") {
+		t.Errorf("GetDefaultDBPath error = %v", err)
+	}
+}
+
 func TestPragmas(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")

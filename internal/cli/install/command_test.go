@@ -324,20 +324,7 @@ func TestInstallCommand_RequiresBinaryFlag(t *testing.T) {
 
 func TestInstallCommand_InstallsAndLogsSuccess(t *testing.T) {
 	dbService := testutil.NewRepositoryService(t)
-	root := t.TempDir()
-	home := filepath.Join(root, "home")
-	data := filepath.Join(root, "data")
-	cache := filepath.Join(root, "cache")
-	for _, path := range []string{home, data, cache} {
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			t.Fatalf("create install environment: %v", err)
-		}
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_DATA_HOME", data)
-	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("LOCALAPPDATA", cache)
+	root := testutil.NewPlatformEnvironment(t).Root
 
 	installPath := filepath.Join(root, "bin")
 	alias := "tool"

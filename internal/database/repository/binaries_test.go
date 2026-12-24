@@ -8,17 +8,14 @@ import (
 	"cturner8/binmate/internal/database"
 )
 
-// setupTestDB creates an in-memory database for testing
+// setupTestDB creates an isolated database for testing.
 func setupTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
+	dbPath := filepath.Join(t.TempDir(), "test.db")
 	db, err := database.Initialize(dbPath)
 	if err != nil {
-		t.Fatalf("Failed to initialize test database: %v", err)
+		t.Fatalf("Failed to initialise test database: %v", err)
 	}
-
 	return db
 }
 
@@ -29,12 +26,12 @@ func TestBinariesRepository_Create(t *testing.T) {
 	repo := NewBinariesRepository(db)
 
 	binary := &database.Binary{
-		UserID:       "test-binary",
-		Name:         "TestBinary",
-		Provider:     "github",
-		ProviderPath: "test/binary",
-		Format:       ".tar.gz",
-		ConfigDigest: "sha256:abc123",
+		UserID:        "test-binary",
+		Name:          "TestBinary",
+		Provider:      "github",
+		ProviderPath:  "test/binary",
+		Format:        ".tar.gz",
+		ConfigDigest:  "sha256:abc123",
 		ConfigVersion: 1,
 	}
 

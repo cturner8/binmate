@@ -143,6 +143,28 @@ func TestCheckCommandAllHandlesPerBinaryFailures(t *testing.T) {
 	})
 }
 
+func TestCheckCommandAllReportsAllUpToDate(t *testing.T) {
+	DBService = testutil.NewRepositoryService(t)
+	Config = &config.Config{}
+	t.Cleanup(func() {
+		DBService = nil
+		Config = nil
+	})
+	binary := checkBinary(t, "current", "Current")
+	addActiveInstallation(t, binary, "v2.0.0")
+	testutil.UseDefaultTransport(t, testutil.NewRecordingTransport(
+		checkReleaseResponse("v2.0.0", "current"),
+	))
+
+	result := testutil.ExecuteCommand(t, NewCommand(), "--all")
+	if result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	if !strings.Contains(string(result.Output), "All binaries are up to date") {
+		t.Errorf("output = %q", result.Output)
+	}
+}
+
 func TestCheckCommandSingleReportsClientAndFetchFailures(t *testing.T) {
 	DBService = testutil.NewRepositoryService(t)
 	Config = &config.Config{}
@@ -222,12 +244,5 @@ func checkReleaseResponse(tag, name string) testutil.HTTPResponse {
 
 func clearCheckAuthEnvironment(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{
-		"BINMATE_GITHUB_ASKPASS",
-		"GITHUB_ASKPASS",
-		"BINMATE_GITHUB_TOKEN",
-		"GITHUB_TOKEN",
-	} {
-		t.Setenv(key, "")
-	}
+	testutil.ClearGitHubAuth(t)
 }

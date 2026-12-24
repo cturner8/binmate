@@ -475,35 +475,14 @@ func TestGitHubServiceCommands(t *testing.T) {
 func setupCommandEnvironment(t *testing.T) (*repository.Service, string) {
 	t.Helper()
 
-	clearCommandAuthEnvironment(t)
-	root := t.TempDir()
-	home := filepath.Join(root, "home")
-	data := filepath.Join(root, "data")
-	cache := filepath.Join(root, "cache")
-	for _, path := range []string{home, data, cache} {
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			t.Fatalf("create command environment %q: %v", path, err)
-		}
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_DATA_HOME", data)
-	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("LOCALAPPDATA", cache)
-
-	return testutil.NewRepositoryService(t), root
+	testutil.ClearGitHubAuth(t)
+	environment := testutil.NewPlatformEnvironment(t)
+	return testutil.NewRepositoryService(t), environment.Root
 }
 
 func clearCommandAuthEnvironment(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{
-		"BINMATE_GITHUB_ASKPASS",
-		"GITHUB_ASKPASS",
-		"BINMATE_GITHUB_TOKEN",
-		"GITHUB_TOKEN",
-	} {
-		t.Setenv(key, "")
-	}
+	testutil.ClearGitHubAuth(t)
 }
 
 func createCommandBinary(
