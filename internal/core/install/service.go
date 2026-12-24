@@ -101,9 +101,16 @@ func InstallBinary(binaryID string, version string, dbService *repository.Servic
 	}
 
 	// Extract the asset
-	managedDir, err = getExtractPath(binaryConfig.UserID, resolvedVersion)
-	if err != nil {
-		return nil, fmt.Errorf("failed to determine extraction directory: %w", err)
+	extractDir, pathErr := getExtractPath(binaryConfig.UserID, resolvedVersion)
+	if pathErr != nil {
+		return nil, fmt.Errorf("failed to determine extraction directory: %w", pathErr)
+	}
+	if mkdirErr := os.Mkdir(extractDir, 0o755); mkdirErr != nil {
+		if !os.IsExist(mkdirErr) {
+			return nil, fmt.Errorf("failed to create extraction directory: %w", mkdirErr)
+		}
+	} else {
+		managedDir = extractDir
 	}
 	destPath, err := ExtractAsset(downloadPath, binaryConfig, resolvedVersion)
 	if err != nil {
